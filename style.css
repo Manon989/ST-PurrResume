@@ -32,14 +32,17 @@
 #pr-cat-ui .pr-cat-editor-actions button{flex:1 1 auto;justify-content:center;background:color-mix(in srgb,currentColor 6%,transparent)}
 #chat .pr-cat-fallback{display:flex;justify-content:flex-end;align-items:center;gap:0;min-height:30px}
 
-/* v0.4.6: message-local positioning based on rendered footer actions, never viewport-fixed. */
-#chat #pr-cat-ui.pr-cat-native{position:absolute!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;inset:auto!important;left:0;top:0;margin:0!important;padding:0!important;width:28px!important;height:28px!important;min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;float:none!important;transform:none!important;opacity:1!important;overflow:visible!important;z-index:4!important;box-shadow:none!important;background:transparent!important}
+/* v0.4.7: actual st-mate footer integration; no coordinate positioning for the launcher. */
+#chat #pr-cat-ui.pr-cat-native{position:relative!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;flex:0 0 auto!important;inset:auto!important;margin:0!important;padding:0!important;width:auto!important;height:auto!important;min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;float:none!important;transform:none!important;overflow:visible!important;background:transparent!important;box-shadow:none!important}
 #chat #pr-cat-ui.pr-cat-native[hidden]{display:none!important}
 #chat #pr-cat-ui::before,#chat #pr-cat-ui::after{content:none!important;display:none!important}
-#chat #pr-cat-ui .pr-cat-button{width:28px!important;height:28px!important;display:inline-flex!important;opacity:1!important}
-#chat #pr-cat-ui .pr-cat-button svg{width:17px!important;height:17px!important}
+#chat #pr-cat-ui .pr-cat-button{width:28px!important;height:28px!important;display:inline-flex!important}
+#chat #pr-cat-ui .pr-cat-button svg{width:15px!important;height:15px!important}
+#chat #pr-cat-ui.pr-cat-stmate .pr-cat-button.stm-floor-btn{width:28px!important;height:28px!important;min-width:28px!important;min-height:28px!important;color:var(--stm-muted,currentColor)!important;opacity:.78!important}
+#chat #pr-cat-ui.pr-cat-stmate .pr-cat-button.stm-floor-btn:hover,#chat #pr-cat-ui.pr-cat-stmate .pr-cat-button.stm-floor-btn[aria-expanded=true]{color:var(--stm-ink,currentColor)!important;opacity:1!important}
 #chat #pr-cat-ui:has(.pr-cat-popup:not([hidden])){z-index:1000!important}
-#chat .mes:has(#pr-cat-ui .pr-cat-popup:not([hidden])) :is(.mes_block,.ch_name,.mes_buttons){overflow:visible!important}
+#chat .mes:has(#pr-cat-ui .pr-cat-popup:not([hidden])) :is(.mes_block,.ch_name,.mes_buttons,.stm-floor-bar,.stm-floor-btns){overflow:visible!important}
 #chat .mes:has(#pr-cat-ui .pr-cat-popup:not([hidden])){overflow:visible!important}
+#chat .stm-floor-bar:has(#pr-cat-ui .pr-cat-popup:not([hidden])){z-index:1000!important}
 #chat #pr-cat-ui .pr-cat-popup:not([hidden]){display:grid!important;visibility:visible!important;opacity:1!important;z-index:1001!important;position:absolute!important;pointer-events:auto!important;min-width:0!important;max-width:calc(100vw - 24px);text-align:left!important}
 #chat #pr-cat-ui .pr-cat-popup button{pointer-events:auto!important}
