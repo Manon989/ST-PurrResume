@@ -239,38 +239,63 @@
   }
   let catUI=null,catIdentity=null,catMode='menu';
   function closeCat(){if(catUI){catUI.panel.hidden=true;catUI.button.setAttribute('aria-expanded','false');}catMode='menu';}
+  function positionCat(ui){
+    const a=ui.anchor,w=ui.wrap;
+    if(!a?.isConnected||!w.isConnected||!a.getClientRects().length)return;
+    const ar=a.getBoundingClientRect(),wr=w.getBoundingClientRect();
+    if(ar.width<1||ar.height<1)return;
+    if(w.classList.contains('pr-cat-local-anchor')){
+      // Compute in the local containing block, never in the viewport.
+      const op=w.offsetParent,or=op?.getBoundingClientRect();
+      const sx=op&&op.offsetWidth&&or?.width?or.width/op.offsetWidth:1;
+      const sy=op&&op.offsetHeight&&or?.height?or.height/op.offsetHeight:1;
+      const left=parseFloat(w.style.left)||0,top=parseFloat(w.style.top)||0;
+      const gap=Math.max(5,Math.min(12,ar.width*.32));
+      const dx=ar.left-gap-wr.right,dy=ar.top+ar.height/2-(wr.top+wr.height/2);
+      if(Math.abs(dx)>.5)w.style.left=(left+dx/sx)+'px';
+      if(Math.abs(dy)>.5)w.style.top=(top+dy/sy)+'px';
+    }else if(wr.width&&wr.height&&(Math.abs((ar.top+ar.height/2)-(wr.top+wr.height/2))>Math.max(5,ar.height*.35)||wr.right>ar.left+2)){
+      w.classList.add('pr-cat-local-anchor');w.style.left='0px';w.style.top='0px';positionCat(ui);return;
+    }
+    if(!ui.panel.hidden){
+      const r=w.getBoundingClientRect(),vw=document.documentElement.clientWidth||window.innerWidth;
+      const pw=ui.panel.getBoundingClientRect().width||220;
+      // Align the dropdown to the toolbar, flipping horizontally when necessary.
+      ui.panel.style.left=r.right-pw<8?'0':'auto';
+      ui.panel.style.right=r.right-pw<8?'auto':'0';
+      if(r.left+pw>vw-8&&r.right-pw>=8){ui.panel.style.left='auto';ui.panel.style.right='0';}
+      ui.panel.style.bottom=r.top<Math.min(ui.panel.scrollHeight+12,window.innerHeight*.45)?'auto':'calc(100% + 6px)';
+      ui.panel.style.top=ui.panel.style.bottom==='auto'?'calc(100% + 6px)':'auto';
+    }
+  }
   function mountCat(host,ui){
-    if(!host){closeCat();ui.wrap.remove();return;}
-    const visible=el=>!!(el&&el.getClientRects().length&&getComputedStyle(el).visibility!=='hidden'&&getComputedStyle(el).display!=='none');
-    const outside=el=>!el.closest('.extraMesButtons,.mes_edit_buttons,.mes_text,#pr-cat-ui');
-    const candidates=[...host.querySelectorAll('.mes_edit,.mes_copy,[data-action="edit"],[data-action="copy"],[title="Edit"],[title="Copy"],[aria-label="Edit"],[aria-label="Copy"],.mes_button.fa-pen,.mes_button.fa-pencil,.mes_button.fa-copy')].filter(el=>outside(el)&&visible(el));
-    const anchor=candidates.find(el=>el.matches('.mes_edit,.mes_copy'))||candidates[0];
-    let parent=anchor?.parentElement;
-    let first=null;
-    if(parent){
-      first=[...parent.children].find(el=>el!==ui.wrap&&visible(el)&&el.matches('.mes_button,.mes_edit,.mes_copy,.mes_more,.mes_actions,.fa-ellipsis,.fa-ellipsis-h,.fa-ellipsis-vertical,button,[role="button"]'))||anchor;
-    }else{
-      parent=[...host.querySelectorAll('.mes_buttons,.mes_actions,.message-actions,.message_actions')].find(el=>outside(el)&&visible(el));
-      if(parent)first=[...parent.children].find(el=>el!==ui.wrap&&visible(el)&&!el.matches('.extraMesButtons'))||null;
-    }
-    if(!parent){
-      // Only if a theme removes the native toolbar entirely: one inline icon, not a floating window.
-      parent=host.querySelector('.mes_block')||host;
-      let fallback=parent.querySelector(':scope > .pr-cat-fallback');
-      if(!fallback){fallback=document.createElement('div');fallback.className='pr-cat-fallback';parent.append(fallback);}
-      parent=fallback;first=null;
-    }
-    if(ui.wrap.parentElement!==parent){closeCat();parent.insertBefore(ui.wrap,first);}
-    else if(first&&ui.wrap.nextElementSibling!==first)parent.insertBefore(ui.wrap,first);
+    if(!host){closeCat();ui.wrap.remove();ui.anchor=null;return;}
+    const shown=el=>!!(el&&el.getClientRects().length&&getComputedStyle(el).visibility!=='hidden'&&getComputedStyle(el).display!=='none');
+    const own=el=>el.closest('.mes')===host&&!el.closest('#pr-cat-ui,.mes_edit_buttons');
+    const all=selector=>[...host.querySelectorAll(selector)].filter(own);
+    const hints=all('.extraMesButtonsHint,.mes_buttons > .fa-ellipsis,.mes_buttons > .fa-ellipsis-h,.mes_buttons > .fa-ellipsis-vertical,[data-i18n="[title]Message Actions"]');
+    const edits=all('.mes_edit,[data-action="edit"],[data-i18n="[title]Edit"],.mes_buttons .fa-pencil');
+    const bars=all('.mes_buttons,.mes_actions,.message-actions,.message_actions');
+    // A theme may keep the controls in a hidden or rearranged wrapper until the last message is painted.
+    // Prefer the actual three-dot element, then the direct edit control, then the toolbar itself.
+    const anchor=hints.find(shown)||edits.find(shown)||hints[0]||edits[0]||null;
+    let parent=anchor?.parentElement||bars.find(shown)||bars[0];
+    let first=anchor||parent?.firstElementChild||null;
+    if(!parent){closeCat();ui.wrap.remove();ui.anchor=null;return;}
+    if(first===ui.wrap)first=ui.wrap.nextElementSibling;
+    const moved=ui.wrap.parentElement!==parent||ui.anchor!==anchor;
+    if(moved){closeCat();ui.wrap.classList.remove('pr-cat-local-anchor');ui.wrap.style.removeProperty('left');ui.wrap.style.removeProperty('top');parent.insertBefore(ui.wrap,first);ui.anchor=anchor;}
+    else if(first&&ui.wrap.nextElementSibling!==first&&!ui.wrap.classList.contains('pr-cat-local-anchor'))parent.insertBefore(ui.wrap,first);
     for(const f of document.querySelectorAll('#chat .pr-cat-fallback'))if(!f.contains(ui.wrap))f.remove();
+    positionCat(ui);
   }
   function makeCat(){
-    const wrap=document.createElement('div');wrap.id='pr-cat-ui';wrap.hidden=false;
+    const wrap=document.createElement('div');wrap.id='pr-cat-ui';wrap.className='mes_button pr-cat-native';wrap.hidden=false;
     wrap.innerHTML='<button type="button" class="pr-cat-button" aria-label="猫猫续写" aria-expanded="false"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11V4l5 4a13 13 0 0 1 6 0l5-4v7a7 7 0 0 1 1 4c0 4-4 6-9 6s-9-2-9-6a7 7 0 0 1 1-4Z"/><path d="M8 13h.1M16 13h.1M11 16l1 1 1-1M4 16H1M20 16h3"/></svg><span class="pr-cat-dot" hidden></span></button><section class="pr-cat-popup" hidden aria-label="猫猫续写操作"><header><strong>猫猫续写</strong><button type="button" data-cat="close" aria-label="关闭">×</button></header><div class="pr-cat-state" role="status"></div><div class="pr-cat-menu"><button type="button" data-cat="resume"><i class="fa-solid fa-angles-right"></i> 实时流式续写</button><button type="button" data-cat="stop"><i class="fa-solid fa-stop"></i> 停止续写</button><button type="button" data-cat="draft"><i class="fa-solid fa-file-lines"></i> 查看恢复草稿</button><button type="button" data-cat="undo"><i class="fa-solid fa-rotate-left"></i> 撤销最近续写</button><button type="button" data-cat="copy"><i class="fa-solid fa-copy"></i> 复制断点备份</button><button type="button" data-cat="raw"><i class="fa-solid fa-code"></i> 查看原始续写</button><button type="button" data-cat="clear"><i class="fa-solid fa-trash"></i> 清除本聊天备份</button></div><div class="pr-cat-editor" hidden><textarea rows="6" aria-label="续写内容"></textarea><label class="pr-cat-separator">拼接方式 <select><option value="direct">原样紧接</option><option value="newline">另起一段</option></select></label><div class="pr-cat-editor-actions"><button type="button" data-cat="apply">追加到原楼层</button><button type="button" data-cat="discard">丢弃草稿</button><button type="button" data-cat="back">返回</button></div></div></section>';
     const panel=wrap.querySelector('.pr-cat-popup'),button=wrap.querySelector('.pr-cat-button'),editor=wrap.querySelector('.pr-cat-editor'),box=editor.querySelector('textarea'),select=editor.querySelector('select');
     catUI={wrap,panel,button,editor,box,select};
     const action=n=>wrap.querySelector('[data-cat='+n+']');
-    button.onclick=e=>{e.stopPropagation();if(!panel.hidden){closeCat();return;}catMode='menu';panel.hidden=false;button.setAttribute('aria-expanded','true');render();};
+    button.onclick=e=>{e.stopPropagation();if(!panel.hidden){closeCat();return;}catMode='menu';panel.hidden=false;button.setAttribute('aria-expanded','true');render();positionCat(catUI);};
     action('close').onclick=closeCat;
     action('resume').onclick=()=>{closeCat();resume();};
     action('stop').onclick=()=>{closeCat();live?.controller.abort();};
@@ -284,7 +309,11 @@
     action('copy').onclick=async()=>{const {r}=current();if(!r)return;try{await navigator.clipboard.writeText(r.raw);notify('已复制备份。','success');}catch{catMode='backup';render();box.focus();box.select();notify('已选中备份，请使用系统复制。');}};
     box.oninput=()=>{if(catMode!=='draft')return;const d=data.pending[keyOf(ctx())];if(d&&!busy()){d.delta=box.value;persist();render();}};
     select.onchange=()=>{const d=data.pending[keyOf(ctx())];if(catMode==='draft'&&d&&!busy()){d.separator=select.value;persist();render();}};
+    // Prevent the host's delegated message-actions handler from swallowing menu clicks.
+    wrap.addEventListener('click',e=>e.stopPropagation());
+    wrap.addEventListener('pointerdown',e=>e.stopPropagation());
     document.addEventListener('pointerdown',e=>{if(!wrap.contains(e.target))closeCat();},true);
+    window.addEventListener('resize',()=>positionCat(catUI));
     document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!panel.hidden)closeCat();});
     return catUI;
   }
@@ -298,7 +327,7 @@
     const lastId=c.chat.length-1,last=c.chat[lastId];
     const host=k&&c.groupId==null&&valid(last)?[...document.querySelectorAll('#chat .mes[mesid]')].find(el=>el.getAttribute('mesid')===String(lastId)):null;
     mountCat(host,ui);
-    if(!host)return;
+    if(!host||!ui.wrap.isConnected)return;
     ui.wrap.hidden=false;
     const n=t?(data.attempts[attemptKey(t)]?.n||0):0;
     const canResume=!!(data.enabled&&t&&!b&&!d&&apiReady(c)&&c.chatCompletionSettings?.stream_openai&&n<data.limit);
@@ -427,7 +456,7 @@
     root.querySelector('[data-act=copy]').disabled=!r;root.querySelector('[data-act=clear]').disabled=!(r||d||u)||b;
   }
   function init(){if(document.getElementById('purrresume'))return;const c=ctx(), events=c.eventTypes||c.event_types, es=c.eventSource;const host=document.querySelector('#extensions_settings2')||document.querySelector('#extensions_settings');if(!host||!events||!es)return;
-    root=document.createElement('div');root.id='purrresume';root.className='inline-drawer';root.innerHTML=`<div class="inline-drawer-toggle inline-drawer-header"><b>PurrResume · 猫猫续写</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content"><div class="pr-panel"><div class="pr-head"><span>断点恢复</span><small>v0.4.4</small></div><label class="pr-line"><span>启用断点记录</span><input type="checkbox" data-field="enabled"></label><div class="pr-grid"><label>超时基准 / 秒<input type="number" min="60" max="3600" data-field="timeout"></label><label>判定容差 / 秒<input type="number" min="0" max="120" data-field="tolerance"></label></div><label class="pr-line">每楼层插件续写上限<select data-field="limit"><option value="1">1 次</option><option value="2">2 次</option><option value="3">3 次</option></select></label><label>必需标签（可选，逗号分隔，不带尖括号）<input type="text" data-field="tags" placeholder="UpdateVariable, StatusBlock"></label><label>单次组件标签（可选，明确每楼层只能出现一次）<input type="text" data-field="dedupeTags" placeholder="details, StatusBlock"></label><label>允许重复的结构标签（可选，跳过结构保护）<input type="text" data-field="repeatTags" placeholder="theater"></label><div class="pr-status" role="status"></div><textarea class="pr-preview" readonly rows="5" placeholder="原始流式正文备份"></textarea><div class="pr-actions"><button type="button" data-act="resume">实时流式续写（1 次请求）</button><button type="button" data-act="copy">复制备份</button><button type="button" data-act="clear">清除本聊天备份</button></div><div class="pr-draft" hidden><b>待合并的新增内容（可编辑）</b><textarea class="pr-delta" rows="8" placeholder="仅新增后缀"></textarea><label>拼接方式<select data-field="separator"><option value="direct">原样紧接（适合断句、未闭合标签）</option><option value="newline">另起一段</option></select></label><div class="pr-actions"><button type="button" data-act="apply">追加到原楼层</button><button type="button" data-act="discard">丢弃续写</button><button type="button" data-act="raw">查看未过滤结果</button></div></div><button type="button" data-act="undo">撤销最近一次合并</button><small>轻量去重：相同标签或结构不视为重复；完全相同的源码及明确单次标签才自动过滤。异常或高置信重复保留草稿。仅支持单人聊天；不自动执行或回滚 MVU。</small></div></div>`;
+    root=document.createElement('div');root.id='purrresume';root.className='inline-drawer';root.innerHTML=`<div class="inline-drawer-toggle inline-drawer-header"><b>PurrResume · 猫猫续写</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content"><div class="pr-panel"><div class="pr-head"><span>断点恢复</span><small>v0.4.5</small></div><label class="pr-line"><span>启用断点记录</span><input type="checkbox" data-field="enabled"></label><div class="pr-grid"><label>超时基准 / 秒<input type="number" min="60" max="3600" data-field="timeout"></label><label>判定容差 / 秒<input type="number" min="0" max="120" data-field="tolerance"></label></div><label class="pr-line">每楼层插件续写上限<select data-field="limit"><option value="1">1 次</option><option value="2">2 次</option><option value="3">3 次</option></select></label><label>必需标签（可选，逗号分隔，不带尖括号）<input type="text" data-field="tags" placeholder="UpdateVariable, StatusBlock"></label><label>单次组件标签（可选，明确每楼层只能出现一次）<input type="text" data-field="dedupeTags" placeholder="details, StatusBlock"></label><label>允许重复的结构标签（可选，跳过结构保护）<input type="text" data-field="repeatTags" placeholder="theater"></label><div class="pr-status" role="status"></div><textarea class="pr-preview" readonly rows="5" placeholder="原始流式正文备份"></textarea><div class="pr-actions"><button type="button" data-act="resume">实时流式续写（1 次请求）</button><button type="button" data-act="copy">复制备份</button><button type="button" data-act="clear">清除本聊天备份</button></div><div class="pr-draft" hidden><b>待合并的新增内容（可编辑）</b><textarea class="pr-delta" rows="8" placeholder="仅新增后缀"></textarea><label>拼接方式<select data-field="separator"><option value="direct">原样紧接（适合断句、未闭合标签）</option><option value="newline">另起一段</option></select></label><div class="pr-actions"><button type="button" data-act="apply">追加到原楼层</button><button type="button" data-act="discard">丢弃续写</button><button type="button" data-act="raw">查看未过滤结果</button></div></div><button type="button" data-act="undo">撤销最近一次合并</button><small>轻量去重：相同标签或结构不视为重复；完全相同的源码及明确单次标签才自动过滤。异常或高置信重复保留草稿。仅支持单人聊天；不自动执行或回滚 MVU。</small></div></div>`;
     host.append(root);root.querySelectorAll('[data-field]').forEach(el=>{const f=el.dataset.field;if(f==='separator'){el.onchange=()=>{const d=data.pending[keyOf(ctx())];if(d){d.separator=el.value;persist();render();}};return;}if(el.type==='checkbox')el.checked=data[f];else el.value=data[f];el.addEventListener('change',()=>{if(el.type==='checkbox')data[f]=el.checked;else if(el.type==='number'||el.tagName==='SELECT'){data[f]=Math.max(el.min === '' || el.min == null ? 1 : Number(el.min),Math.min(Number(el.max||3),Number.isFinite(Number(el.value))?Number(el.value):defaults[f]));el.value=data[f];}else data[f]=el.value;persist();render();});});
     root.querySelector('[data-act=resume]').onclick=resume;
     root.querySelector('[data-act=raw]').onclick=()=>{const d=data.pending[keyOf(ctx())]||data.undo[keyOf(ctx())];if(d?.rawDelta!=null){const el=root.querySelector('.pr-preview');el.value=d.rawDelta;el.focus();el.select();notify('已在备份框显示未过滤的续写，可复制。');}};
