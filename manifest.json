@@ -1,0 +1,11 @@
+{
+  "display_name": "PurrResume · 猫猫续写",
+  "loading_order": 100,
+  "requires": [],
+  "optional": [],
+  "js": "index.js",
+  "css": "style.css",
+  "author": "PurrResume",
+  "version": "0.2.0",
+  "auto_update": false
+}
