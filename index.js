@@ -149,15 +149,30 @@
     const {open}=componentInfo(base),done=[...blockSet(base,data.dedupeTags,data.repeatTags)];
     return '这是上一条助手消息的断点续写，不是新回合。只输出接在最后一条助手消息末尾的新增内容，优先接续正文，不复述原文。已完成的独立组件不得再次生成：'+(done.join('、')||'无可识别标签')+'。未闭合组件：'+(open.join('、')||'无')+'。如果断点位于组件内，只补剩余部分。常规每回合格式在本次续写中不要求重发已完成的组件。不要输出续写标题、解释或重复标签。';
   }
-  function showLive(){
-    if(!live)return;
-    const x=live;
-    const host=matches(x.t)?document.querySelector('#chat .mes[mesid="'+x.t.id+'"] .mes_text'):null;
-    for(const n of document.querySelectorAll('#chat .pr-live-text'))if(!host||n.parentElement!==host)n.remove();
-    if(!host)return;
-    let tail=host.querySelector(':scope > .pr-live-text');
-    if(!tail){tail=document.createElement('span');tail.className='pr-live-text';host.append(tail);}
-    tail.textContent=x.delta;
+  // Render the combined raw source with the same formatter as native streaming.
+  // Never put a standalone HTML fragment into the visible message as plaintext.
+  function showLive(force=false){
+    if(!live||typeof live.format!=='function')return;
+    const x=live,c=ctx();
+    if(!matches(x.t,c))return;
+    const host=document.querySelector('#chat .mes[mesid="'+x.t.id+'"] .mes_text');
+    if(!host||!x.delta)return;
+    const source=x.t.base+x.delta;
+    if(x.paintHost===host&&x.paintSource===source)return;
+    if(!force&&Date.now()-(x.paintedAt||0)<125)return;
+    const m=c.chat[x.t.id];
+    try{
+      const html=x.format(source,m.name,m.is_system,m.is_user,x.t.id,{},false);
+      if(x.paintHost!==host||x.paintHTML!==html||host.innerHTML!==x.paintDOM){
+        host.innerHTML=html;
+        x.paintDOM=host.innerHTML;
+      }
+      x.paintHost=host;x.paintSource=source;x.paintHTML=html;x.paintedAt=Date.now();
+    }catch(e){console.warn('[PurrResume] live formatting',e);if(!x.formatWarned){x.formatWarned=true;notify('流式渲染暂时失败，仍在接收并保存原始内容。','warning');}}
+  }
+  function restoreLiveView(x){
+    if(!x.paintHost?.isConnected||!matches(x.t))return;
+    try{ctx().updateMessageBlock(x.t.id,ctx().chat[x.t.id]);}catch(e){console.warn('[PurrResume] restore view',e);}
   }
   function stashLive(x,force=false){
     if(!x.raw||(!force&&Date.now()-x.saved<1500))return;
@@ -230,7 +245,9 @@
     const keydown=e=>{if(e.key==='Enter'&&e.target.closest?.('#send_textarea')&&!e.shiftKey){e.preventDefault();e.stopImmediatePropagation();}};
     document.addEventListener('click',stopClick,true);document.addEventListener('keydown',keydown,true);
     try{
-      const {sendOpenAIRequest}=await import('/scripts/openai.js');
+      const [{sendOpenAIRequest},{messageFormatting}]=await Promise.all([import('/scripts/openai.js'),import('/script.js')]);
+      if(typeof messageFormatting!=='function')throw Error('native message formatter unavailable');
+      x.format=messageFormatting;
       if(typeof sendOpenAIRequest!=='function')throw Error('streaming API unavailable');
       const messages=await buildContinuePrompt(c,t);
       if(x.controller.signal.aborted||!matches(t)||x.conflict)throw Error('cancelled before request');
@@ -254,7 +271,7 @@
     finally{
       try{
         const f=filterDelta(t.base,x.raw,true,data.dedupeTags,data.repeatTags);
-        x.delta=f.text;x.skipped=f.skipped;stashLive(x,true);
+        x.delta=f.text;x.skipped=f.skipped;showLive(true);stashLive(x,true);
         if(!x.conflict&&matches(t)&&x.delta.trim()&&t.base.length+x.delta.length<=350000&&!storageError){
           const after=t.base+x.delta;
           data.undo[t.k]={...t,after,rawDelta:x.raw,skipped:x.skipped,at:Date.now()};persist();
@@ -269,7 +286,7 @@
       }catch(e){console.warn(e);notify('保存未能确认，原文备份和续写草稿仍保留。','error');}
       finally{
         document.removeEventListener('click',stopClick,true);document.removeEventListener('keydown',keydown,true);
-        for(const el of document.querySelectorAll('#chat .pr-live-text'))el.remove();
+        restoreLiveView(x);
         live=null;launching=false;
         if(x.locked&&!x.conflict)c.activateSendButtons?.();
         render();
@@ -308,7 +325,7 @@
     root.querySelector('[data-act=copy]').disabled=!r;root.querySelector('[data-act=clear]').disabled=!(r||d||u)||b;
   }
   function init(){if(document.getElementById('purrresume'))return;const c=ctx(), events=c.eventTypes||c.event_types, es=c.eventSource;const host=document.querySelector('#extensions_settings2')||document.querySelector('#extensions_settings');if(!host||!events||!es)return;
-    root=document.createElement('div');root.id='purrresume';root.className='inline-drawer';root.innerHTML=`<div class="inline-drawer-toggle inline-drawer-header"><b>PurrResume · 猫猫续写</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content"><div class="pr-panel"><div class="pr-head"><span>断点恢复</span><small>v0.3.0</small></div><label class="pr-line"><span>启用断点记录</span><input type="checkbox" data-field="enabled"></label><div class="pr-grid"><label>超时基准 / 秒<input type="number" min="60" max="3600" data-field="timeout"></label><label>判定容差 / 秒<input type="number" min="0" max="120" data-field="tolerance"></label></div><label class="pr-line">每楼层插件续写上限<select data-field="limit"><option value="1">1 次</option><option value="2">2 次</option><option value="3">3 次</option></select></label><label>必需标签（可选，逗号分隔，不带尖括号）<input type="text" data-field="tags" placeholder="UpdateVariable, StatusBlock"></label><label>额外去重标签（仅原文已有闭合标签）<input type="text" data-field="dedupeTags" placeholder="details, StatusBlock"></label><label>允许重复的标签（例：每段均有的小剧场）<input type="text" data-field="repeatTags" placeholder="theater"></label><div class="pr-status" role="status"></div><textarea class="pr-preview" readonly rows="5" placeholder="原始流式正文备份"></textarea><div class="pr-actions"><button type="button" data-act="resume">实时流式续写（1 次请求）</button><button type="button" data-act="copy">复制备份</button><button type="button" data-act="clear">清除本聊天备份</button></div><div class="pr-draft" hidden><b>待合并的新增内容（可编辑）</b><textarea class="pr-delta" rows="8" placeholder="仅新增后缀"></textarea><label>拼接方式<select data-field="separator"><option value="direct">原样紧接（适合断句、未闭合标签）</option><option value="newline">另起一段</option></select></label><div class="pr-actions"><button type="button" data-act="apply">追加到原楼层</button><button type="button" data-act="discard">丢弃续写</button><button type="button" data-act="raw">查看未过滤结果</button></div></div><button type="button" data-act="undo">撤销最近一次合并</button><small>原文保护模式：聊天补全流式续写，自动追加，异常时保存草稿。仅支持单人聊天；不自动执行或回滚 MVU。</small></div></div>`;
+    root=document.createElement('div');root.id='purrresume';root.className='inline-drawer';root.innerHTML=`<div class="inline-drawer-toggle inline-drawer-header"><b>PurrResume · 猫猫续写</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content"><div class="pr-panel"><div class="pr-head"><span>断点恢复</span><small>v0.3.1</small></div><label class="pr-line"><span>启用断点记录</span><input type="checkbox" data-field="enabled"></label><div class="pr-grid"><label>超时基准 / 秒<input type="number" min="60" max="3600" data-field="timeout"></label><label>判定容差 / 秒<input type="number" min="0" max="120" data-field="tolerance"></label></div><label class="pr-line">每楼层插件续写上限<select data-field="limit"><option value="1">1 次</option><option value="2">2 次</option><option value="3">3 次</option></select></label><label>必需标签（可选，逗号分隔，不带尖括号）<input type="text" data-field="tags" placeholder="UpdateVariable, StatusBlock"></label><label>额外去重标签（仅原文已有闭合标签）<input type="text" data-field="dedupeTags" placeholder="details, StatusBlock"></label><label>允许重复的标签（例：每段均有的小剧场）<input type="text" data-field="repeatTags" placeholder="theater"></label><div class="pr-status" role="status"></div><textarea class="pr-preview" readonly rows="5" placeholder="原始流式正文备份"></textarea><div class="pr-actions"><button type="button" data-act="resume">实时流式续写（1 次请求）</button><button type="button" data-act="copy">复制备份</button><button type="button" data-act="clear">清除本聊天备份</button></div><div class="pr-draft" hidden><b>待合并的新增内容（可编辑）</b><textarea class="pr-delta" rows="8" placeholder="仅新增后缀"></textarea><label>拼接方式<select data-field="separator"><option value="direct">原样紧接（适合断句、未闭合标签）</option><option value="newline">另起一段</option></select></label><div class="pr-actions"><button type="button" data-act="apply">追加到原楼层</button><button type="button" data-act="discard">丢弃续写</button><button type="button" data-act="raw">查看未过滤结果</button></div></div><button type="button" data-act="undo">撤销最近一次合并</button><small>原文保护模式：聊天补全流式续写，自动追加，异常时保存草稿。仅支持单人聊天；不自动执行或回滚 MVU。</small></div></div>`;
     host.append(root);root.querySelectorAll('[data-field]').forEach(el=>{const f=el.dataset.field;if(f==='separator'){el.onchange=()=>{const d=data.pending[keyOf(ctx())];if(d){d.separator=el.value;persist();render();}};return;}if(el.type==='checkbox')el.checked=data[f];else el.value=data[f];el.addEventListener('change',()=>{if(el.type==='checkbox')data[f]=el.checked;else if(el.type==='number'||el.tagName==='SELECT'){data[f]=Math.max(el.min === '' || el.min == null ? 1 : Number(el.min),Math.min(Number(el.max||3),Number.isFinite(Number(el.value))?Number(el.value):defaults[f]));el.value=data[f];}else data[f]=el.value;persist();render();});});
     root.querySelector('[data-act=resume]').onclick=resume;
     root.querySelector('[data-act=raw]').onclick=()=>{const d=data.pending[keyOf(ctx())]||data.undo[keyOf(ctx())];if(d?.rawDelta!=null){const el=root.querySelector('.pr-preview');el.value=d.rawDelta;el.focus();el.select();notify('已在备份框显示未过滤的续写，可复制。');}};
