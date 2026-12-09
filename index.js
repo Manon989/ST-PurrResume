@@ -96,7 +96,7 @@
   function joined(base,delta,separator){return base+(separator==='newline'?'\n\n':'')+delta;}
   function apiReady(c){return ['generate','saveChat','updateMessageBlock'].every(k=>typeof c[k]==='function')&&c.mainApi==='openai';}
   // HTML and narrative wrappers are not automatically treated as one-off components.
-  const transparentTags=new Set('p br div span b i u em strong a img hr li ul ol table tr td th thead tbody h1 h2 h3 h4 h5 h6 html body head style script pre code font input meta link svg path rect circle content story text scene narrative response message main article section 正文 剧情 故事 叙事'.split(' '));
+  const transparentTags=new Set('p br div span b i u em strong a img hr li ul ol table tr td th thead tbody h1 h2 h3 h4 h5 h6 html body head style script pre code font input meta link svg path rect circle content story text scene narrative response message main article section details summary 正文 剧情 故事 叙事'.split(' '));
   const tagPattern=()=>/<(\/?)([\p{L}_][\p{L}\p{N}_:.-]*)(?:\s[^<>]*)?\s*(\/?)>/gu;
   const names=value=>String(value||'').split(/[,，\s]+/).map(x=>x.trim().toLowerCase()).filter(x=>/^[\p{L}_][\p{L}\p{N}_:.-]*$/u.test(x));
   function componentInfo(base){
@@ -145,6 +145,96 @@
     }
     return {text:out,skipped:[...skipped]};
   }
+  // HTML theater shells need their own identity; <details> alone is not a component type.
+  const sectionRE=()=>/<(\/?)section\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+  const moduleRE=()=>/<small_theater:([^>{}\r\n]+)>([\s\S]*?)<\/small_theater(?::[^>\r\n]+)?>/gi;
+  function theaterType(v){
+    const t=String(v||'').replace(/<[^>]*>/g,'').toLowerCase();
+    if(/晋江|jjwxc|jinjiang|读者评论|本章评论|章评|小说评论|评论区|催更|读者留言/.test(t))return 'comments';
+    if(/超角色手机|个人终端|私密终端|私密空间|手机小剧场|本地私密缓存|手机使用|系统缓存|手机记录|设备记录|应用轨迹/.test(t))return 'phone';
+    if(/聊天记录|会话记录|微信会话|微信聊天|群聊记录|聊天小剧场|messaging.app|chat.log|whatsapp|私聊记录/.test(t))return 'chat';
+    if(/超论坛|论坛|树洞|匿名墙|发帖|帖子|热帖|校园墙|forum|楼主|灌水/.test(t))return 'forum';
+    return '';
+  }
+  function sectionTitle(v){const m=v.match(/<summary\b[^>]*>([\s\S]*?)<\/summary\s*>/i);return m?m[1].replace(/<[^>]*>/g,'').replace(/&nbsp;/gi,' ').trim():'';}
+  function titleKey(t){return t.toLowerCase().replace(/[\s\p{P}\p{S}]+/gu,'');}
+  function sections(v){
+    let depth=0,start=-1;const list=[];
+    for(const m of v.matchAll(sectionRE())){
+      if(!m[1]){if(depth++===0)start=m.index;}
+      else if(depth&&--depth===0){const end=m.index+m[0].length;list.push({start,end,closed:true,raw:v.slice(start,end)});start=-1;}
+    }
+    if(depth&&start>=0)list.push({start,end:v.length,closed:false,raw:v.slice(start)});
+    return list;
+  }
+  const isTheaterShell=v=>/<details\b/i.test(v)&&/<summary\b/i.test(v);
+  function inspectTheaters(base){
+    const end=base.toLowerCase().lastIndexOf('</content>');
+    const all=sections(end>=0?base.slice(end+10):base).filter(x=>isTheaterShell(x.raw));
+    return {done:all.filter(x=>x.closed),open:all.find(x=>!x.closed)||null};
+  }
+  function prepareTheaters(base,messages){
+    const system=m=>m.role==='system'||m.role==='developer';
+    const texts=messages.filter(system).map(m=>typeof m.content==='string'?m.content:Array.isArray(m.content)?m.content.filter(p=>p.type==='text').map(p=>p.text).join('\n'):'');
+    const full=texts.join('\n');
+    const ordered=/generate all\s*<small_theater/i.test(full)&&/in order/i.test(full)&&/wrap every mini.theater in\s*<section>/i.test(full);
+    const modules=[];
+    for(const m of full.matchAll(moduleRE())){const id=m[1].trim(),type=theaterType(id);if(type&&!modules.some(x=>x.type===type))modules.push({id,type});}
+    const observed=inspectTheaters(base),doneTypes=new Set(),titles=new Set();
+    for(const x of observed.done){const title=sectionTitle(x.raw),type=theaterType(title);if(title)titles.add(titleKey(title));if(type)doneTypes.add(type);}
+    let currentType=observed.open?theaterType(sectionTitle(observed.open.raw)):'';
+    if(ordered&&modules.length&&observed.done.length<=modules.length){
+      observed.done.forEach((x,i)=>{if(!theaterType(sectionTitle(x.raw))&&modules[i]&&!doneTypes.has(modules[i].type)&&modules[i].type!==currentType)doneTypes.add(modules[i].type);});
+      if(observed.open&&!currentType)currentType=modules[observed.done.length]?.type||'';
+    }
+    // Do not suppress the rule needed to finish an open component.
+    if(currentType)doneTypes.delete(currentType);
+    const plan={ordered:ordered&&modules.length>0,modules,doneTypes:[...doneTypes],titles:[...titles],currentType,open:!!observed.open,doneCount:observed.done.length};
+    if(!plan.ordered||!plan.doneTypes.length)return {messages,plan};
+    const done=modules.filter(m=>doneTypes.has(m.type)).map(m=>m.id),remaining=modules.filter(m=>!doneTypes.has(m.type)).map(m=>m.id);
+    const edit=text=>text.replace(moduleRE(),(whole,id)=>doneTypes.has(theaterType(id))?'':whole).replace(/After <content>, generate all <small_theater:\{\{name\}\}> in order\./gi,'For this continuation only, generate only unfinished or not-yet-generated theaters in their original order.');
+    const revised=messages.map(m=>!system(m)?m:typeof m.content==='string'?{...m,content:edit(m.content)}:Array.isArray(m.content)?{...m,content:m.content.map(p=>p.type==='text'&&typeof p.text==='string'?{...p,text:edit(p.text)}:p)}:m);
+    const note='本次只进行断点续写，不是新回合。已完成的小剧场：'+done.join('、')+'，禁止重新生成。'+(plan.open?'原文末尾仍在未闭合剧场中，只从断点接着写，不重新输出 section/details/summary 开头。':'')+'尚需完成的剧场：'+(remaining.join('、')||'无，不得新建剧场')+'。';
+    const last=revised.findLastIndex(m=>system(m)&&typeof m.content==='string');
+    if(last>=0)revised[last]={...revised[last],content:revised[last].content+'\n\n'+note};
+    return {messages:revised,plan};
+  }
+  function filterTheaters(base,delta,final,plan,allow=''){
+    if(!plan||!delta||names(allow).some(n=>['section','details','summary'].includes(n)))return {text:delta,skipped:[]};
+    const done=new Set(plan.doneTypes),titles=new Set(plan.titles),skipped=[];
+    if(!plan.ordered&&!done.size&&!titles.size)return {text:delta,skipped};
+    let prefix='',text=delta;
+    if(plan.open){
+      const open=inspectTheaters(base).open;
+      if(open){
+        let depth=0;for(const m of open.raw.matchAll(sectionRE()))depth+=m[1]?-1:1;
+        let closedAt=-1;
+        for(const m of delta.matchAll(sectionRE())){if(!m[1])depth++;else if(--depth<=0){closedAt=m.index+m[0].length;break;}}
+        if(closedAt<0)return {text:delta,skipped};
+        prefix=delta.slice(0,closedAt);text=delta.slice(closedAt);if(plan.currentType)done.add(plan.currentType);
+      }
+    }
+    let out=prefix,cursor=0,usedUnknown=0;
+    const possible=()=>plan.modules.filter(m=>!done.has(m.type)).length;
+    for(const block of sections(text)){
+      out+=text.slice(cursor,block.start);cursor=block.end;
+      const raw=block.raw,title=sectionTitle(raw),key=titleKey(title),type=theaterType(title);
+      if(!isTheaterShell(raw)){if(block.closed||final)out+=raw;continue;}
+      if(!title&&!block.closed&&!final)continue;
+      const duplicate=(key&&titles.has(key))||(type&&done.has(type))||(plan.ordered&&possible()<=usedUnknown);
+      if(duplicate){skipped.push(type||title||'重复小剧场');continue;}
+      if(!type&&plan.ordered&&!block.closed&&!final)continue;
+      out+=raw;
+      if(block.closed||final){if(type)done.add(type);else if(plan.ordered)usedUnknown++;if(key)titles.add(key);}
+    }
+    out+=text.slice(cursor);
+    return {text:out,skipped:[...new Set(skipped)]};
+  }
+  function filterForLive(x,final=false){
+    const first=filterDelta(x.t.base,x.raw,final,data.dedupeTags,data.repeatTags);
+    const second=filterTheaters(x.t.base,first.text,final,x.theaterPlan,data.repeatTags);
+    return {text:second.text,skipped:[...new Set([...first.skipped,...second.skipped])]};
+  }
   function continuationPrompt(base){
     const {open}=componentInfo(base),done=[...blockSet(base,data.dedupeTags,data.repeatTags)];
     return '这是上一条助手消息的断点续写，不是新回合。只输出接在最后一条助手消息末尾的新增内容，优先接续正文，不复述原文。已完成的独立组件不得再次生成：'+(done.join('、')||'无可识别标签')+'。未闭合组件：'+(open.join('、')||'无')+'。如果断点位于组件内，只补剩余部分。常规每回合格式在本次续写中不要求重发已完成的组件。不要输出续写标题、解释或重复标签。';
@@ -188,7 +278,9 @@
     try{await c.generate('continue',{quiet_prompt:continuationPrompt(t.base)},true);}
     finally{es.removeListener(ev,capture);}
     if(!messages?.length)throw Error('no prepared continuation prompt');
-    return messages;
+    const prepared=prepareTheaters(t.base,messages);
+    if(live&&live.t===t)live.theaterPlan=prepared.plan;
+    return prepared.messages;
   }
   function floorDraft(host,t,b,d,u){
     let pane=host.querySelector(':scope > .pr-inline');
@@ -262,7 +354,7 @@
         if(typeof part?.text!=='string')continue;
         x.raw=part.text;
         if(x.raw.length>350000){x.controller.abort();throw Error('response too large');}
-        const f=filterDelta(t.base,x.raw,false,data.dedupeTags,data.repeatTags);
+        const f=filterForLive(x,false);
         x.delta=f.text;x.skipped=f.skipped;
         showLive();stashLive(x);
         if(Date.now()-(x.lastUI||0)>500){x.lastUI=Date.now();render();}
@@ -270,7 +362,7 @@
     }catch(e){error=e;console.warn('[PurrResume] stream',e);}
     finally{
       try{
-        const f=filterDelta(t.base,x.raw,true,data.dedupeTags,data.repeatTags);
+        const f=filterForLive(x,true);
         x.delta=f.text;x.skipped=f.skipped;showLive(true);stashLive(x,true);
         if(!x.conflict&&matches(t)&&x.delta.trim()&&t.base.length+x.delta.length<=350000&&!storageError){
           const after=t.base+x.delta;
@@ -325,7 +417,7 @@
     root.querySelector('[data-act=copy]').disabled=!r;root.querySelector('[data-act=clear]').disabled=!(r||d||u)||b;
   }
   function init(){if(document.getElementById('purrresume'))return;const c=ctx(), events=c.eventTypes||c.event_types, es=c.eventSource;const host=document.querySelector('#extensions_settings2')||document.querySelector('#extensions_settings');if(!host||!events||!es)return;
-    root=document.createElement('div');root.id='purrresume';root.className='inline-drawer';root.innerHTML=`<div class="inline-drawer-toggle inline-drawer-header"><b>PurrResume · 猫猫续写</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content"><div class="pr-panel"><div class="pr-head"><span>断点恢复</span><small>v0.3.1</small></div><label class="pr-line"><span>启用断点记录</span><input type="checkbox" data-field="enabled"></label><div class="pr-grid"><label>超时基准 / 秒<input type="number" min="60" max="3600" data-field="timeout"></label><label>判定容差 / 秒<input type="number" min="0" max="120" data-field="tolerance"></label></div><label class="pr-line">每楼层插件续写上限<select data-field="limit"><option value="1">1 次</option><option value="2">2 次</option><option value="3">3 次</option></select></label><label>必需标签（可选，逗号分隔，不带尖括号）<input type="text" data-field="tags" placeholder="UpdateVariable, StatusBlock"></label><label>额外去重标签（仅原文已有闭合标签）<input type="text" data-field="dedupeTags" placeholder="details, StatusBlock"></label><label>允许重复的标签（例：每段均有的小剧场）<input type="text" data-field="repeatTags" placeholder="theater"></label><div class="pr-status" role="status"></div><textarea class="pr-preview" readonly rows="5" placeholder="原始流式正文备份"></textarea><div class="pr-actions"><button type="button" data-act="resume">实时流式续写（1 次请求）</button><button type="button" data-act="copy">复制备份</button><button type="button" data-act="clear">清除本聊天备份</button></div><div class="pr-draft" hidden><b>待合并的新增内容（可编辑）</b><textarea class="pr-delta" rows="8" placeholder="仅新增后缀"></textarea><label>拼接方式<select data-field="separator"><option value="direct">原样紧接（适合断句、未闭合标签）</option><option value="newline">另起一段</option></select></label><div class="pr-actions"><button type="button" data-act="apply">追加到原楼层</button><button type="button" data-act="discard">丢弃续写</button><button type="button" data-act="raw">查看未过滤结果</button></div></div><button type="button" data-act="undo">撤销最近一次合并</button><small>原文保护模式：聊天补全流式续写，自动追加，异常时保存草稿。仅支持单人聊天；不自动执行或回滚 MVU。</small></div></div>`;
+    root=document.createElement('div');root.id='purrresume';root.className='inline-drawer';root.innerHTML=`<div class="inline-drawer-toggle inline-drawer-header"><b>PurrResume · 猫猫续写</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content"><div class="pr-panel"><div class="pr-head"><span>断点恢复</span><small>v0.3.2</small></div><label class="pr-line"><span>启用断点记录</span><input type="checkbox" data-field="enabled"></label><div class="pr-grid"><label>超时基准 / 秒<input type="number" min="60" max="3600" data-field="timeout"></label><label>判定容差 / 秒<input type="number" min="0" max="120" data-field="tolerance"></label></div><label class="pr-line">每楼层插件续写上限<select data-field="limit"><option value="1">1 次</option><option value="2">2 次</option><option value="3">3 次</option></select></label><label>必需标签（可选，逗号分隔，不带尖括号）<input type="text" data-field="tags" placeholder="UpdateVariable, StatusBlock"></label><label>额外去重标签（仅原文已有闭合标签）<input type="text" data-field="dedupeTags" placeholder="details, StatusBlock"></label><label>允许重复的标签（例：每段均有的小剧场）<input type="text" data-field="repeatTags" placeholder="theater"></label><div class="pr-status" role="status"></div><textarea class="pr-preview" readonly rows="5" placeholder="原始流式正文备份"></textarea><div class="pr-actions"><button type="button" data-act="resume">实时流式续写（1 次请求）</button><button type="button" data-act="copy">复制备份</button><button type="button" data-act="clear">清除本聊天备份</button></div><div class="pr-draft" hidden><b>待合并的新增内容（可编辑）</b><textarea class="pr-delta" rows="8" placeholder="仅新增后缀"></textarea><label>拼接方式<select data-field="separator"><option value="direct">原样紧接（适合断句、未闭合标签）</option><option value="newline">另起一段</option></select></label><div class="pr-actions"><button type="button" data-act="apply">追加到原楼层</button><button type="button" data-act="discard">丢弃续写</button><button type="button" data-act="raw">查看未过滤结果</button></div></div><button type="button" data-act="undo">撤销最近一次合并</button><small>原文保护模式：聊天补全流式续写，自动追加，异常时保存草稿。仅支持单人聊天；不自动执行或回滚 MVU。</small></div></div>`;
     host.append(root);root.querySelectorAll('[data-field]').forEach(el=>{const f=el.dataset.field;if(f==='separator'){el.onchange=()=>{const d=data.pending[keyOf(ctx())];if(d){d.separator=el.value;persist();render();}};return;}if(el.type==='checkbox')el.checked=data[f];else el.value=data[f];el.addEventListener('change',()=>{if(el.type==='checkbox')data[f]=el.checked;else if(el.type==='number'||el.tagName==='SELECT'){data[f]=Math.max(el.min === '' || el.min == null ? 1 : Number(el.min),Math.min(Number(el.max||3),Number.isFinite(Number(el.value))?Number(el.value):defaults[f]));el.value=data[f];}else data[f]=el.value;persist();render();});});
     root.querySelector('[data-act=resume]').onclick=resume;
     root.querySelector('[data-act=raw]').onclick=()=>{const d=data.pending[keyOf(ctx())]||data.undo[keyOf(ctx())];if(d?.rawDelta!=null){const el=root.querySelector('.pr-preview');el.value=d.rawDelta;el.focus();el.select();notify('已在备份框显示未过滤的续写，可复制。');}};
