@@ -237,57 +237,77 @@
     if(!messages.some(m=>typeof m.content==='string'&&m.content.includes(instruction))){const i=messages.findLastIndex(m=>m.role==='system'&&typeof m.content==='string');if(i>=0)messages[i]={...messages[i],content:messages[i].content+'\n\n'+instruction};else messages.unshift({role:'system',content:instruction});}
     return messages;
   }
-  function floorDraft(host,t,b,d,u){
-    let pane=host.querySelector(':scope > .pr-inline');
-    if(!pane){
-      pane=document.createElement('section');pane.className='pr-inline';
-      pane.innerHTML='<div class="pr-inline-title"></div><textarea class="pr-inline-text" rows="7" aria-label="续写预览"></textarea><div class="pr-inline-controls"><select aria-label="拼接方式"><option value="direct">原样紧接</option><option value="newline">另起一段</option></select><button type="button" data-pr="apply">追加到本楼层</button><button type="button" data-pr="discard">丢弃</button><button type="button" data-pr="undo">撤销合并</button></div><small class="pr-inline-hint"></small>';
-      host.append(pane);
-    }
-    const box=pane.querySelector('textarea'),select=pane.querySelector('select'),title=pane.querySelector('.pr-inline-title'),hint=pane.querySelector('.pr-inline-hint');
-    const same=matches(d,ctx()),canUndo=matches(u,ctx(),u?.after);
-    pane.hidden=!d||!!live;
-    title.textContent=d?.reviews?.length?'疑似重复 · 请核对草稿':'恢复草稿';
-    box.hidden=!d||!!live;select.hidden=!d||!!live;box.disabled=b;select.disabled=b;
-    if(document.activeElement!==box)box.value=d?.delta||'';
-    select.value=d?.separator||'direct';
-    hint.textContent=live?(live.held?'疑似重复部分暂缓显示，仍在接收；':'新增文字正在原文末尾显示；')+'已去除明确重复：'+(live.skipped.join('、')||'暂无')+ (storageError?' · 本地备份失败':''):d?(!same?'原楼层已改变，不能合并；可复制新增内容。':(d.reviews?.length?'疑似重复：'+d.reviews.join('、')+'。请核对并删除多余部分再合并。':'恢复草稿可编辑后合并；原始新增内容仍在本地备份。')):launching?'正在准备流式连接…':'原文备份仍保留，可撤销。';
-    const applyBtn=pane.querySelector('[data-pr=apply]'),discardBtn=pane.querySelector('[data-pr=discard]'),undoBtn=pane.querySelector('[data-pr=undo]');
-    applyBtn.hidden=discardBtn.hidden=!d||!!live;undoBtn.hidden=true;
-    applyBtn.disabled=b||!same||!apiReady(ctx())||!d?.delta?.trim();discardBtn.disabled=b;undoBtn.disabled=b||!apiReady(ctx());
-    box.oninput=()=>{const draft=data.pending[t.k];if(draft!==d)return;draft.delta=box.value;persist();const other=root?.querySelector('.pr-delta');if(other)other.value=box.value;const otherBtn=root?.querySelector('[data-act=apply]');applyBtn.disabled=!matches(draft)||!draft.delta.trim()||busy();if(otherBtn)otherBtn.disabled=applyBtn.disabled;};
-    select.onchange=()=>{const draft=data.pending[t.k];if(draft!==d)return;draft.separator=select.value;persist();render();};
-    let stopBtn=pane.querySelector('[data-pr=stop]');if(!stopBtn){stopBtn=document.createElement('button');stopBtn.type='button';stopBtn.dataset.pr='stop';stopBtn.textContent='停止续写';pane.querySelector('.pr-inline-controls').append(stopBtn);}stopBtn.hidden=!live;stopBtn.onclick=()=>live?.controller.abort();
-    applyBtn.onclick=apply;undoBtn.onclick=undo;
-    discardBtn.onclick=()=>{if(!busy()&&data.pending[t.k]===d&&window.confirm('丢弃尚未合并的续写？不会退回额度。')){delete data.pending[t.k];persist();render();}};
-    return pane;
+  let catUI=null,catIdentity=null,catMode='menu';
+  function closeCat(){if(catUI){catUI.panel.hidden=true;catUI.button.setAttribute('aria-expanded','false');}catMode='menu';}
+  function placeCat(){
+    if(!catUI||catUI.wrap.hidden)return;
+    const input=document.querySelector('#send_form')||document.querySelector('#send_textarea');
+    const rect=input?.getBoundingClientRect(),v=window.visualViewport;
+    const bottom=v? v.offsetTop+v.height:window.innerHeight;
+    const right=v? v.offsetLeft+v.width:window.innerWidth;
+    const top=rect&&rect.height>0&&rect.top>48?Math.min(rect.top,bottom):bottom-54;
+    catUI.wrap.style.bottom=Math.max(8,window.innerHeight-top+8)+'px';
+    catUI.wrap.style.right=Math.max(8,window.innerWidth-right+12)+'px';
+  }
+  function makeCat(){
+    const wrap=document.createElement('div');wrap.id='pr-cat-ui';wrap.hidden=true;
+    wrap.innerHTML='<button type="button" class="pr-cat-button" aria-label="猫猫续写" aria-expanded="false"><i class="fa-solid fa-cat" aria-hidden="true"></i><span class="pr-cat-dot" hidden></span></button><section class="pr-cat-popup" hidden aria-label="猫猫续写操作"><header><strong>猫猫续写</strong><button type="button" data-cat="close" aria-label="关闭">×</button></header><div class="pr-cat-state" role="status"></div><div class="pr-cat-menu"><button type="button" data-cat="resume"><i class="fa-solid fa-angles-right"></i> 实时流式续写</button><button type="button" data-cat="stop"><i class="fa-solid fa-stop"></i> 停止续写</button><button type="button" data-cat="draft"><i class="fa-solid fa-file-lines"></i> 查看恢复草稿</button><button type="button" data-cat="undo"><i class="fa-solid fa-rotate-left"></i> 撤销最近续写</button><button type="button" data-cat="copy"><i class="fa-solid fa-copy"></i> 复制断点备份</button><button type="button" data-cat="raw"><i class="fa-solid fa-code"></i> 查看原始续写</button><button type="button" data-cat="clear"><i class="fa-solid fa-trash"></i> 清除本聊天备份</button></div><div class="pr-cat-editor" hidden><textarea rows="6" aria-label="续写内容"></textarea><label class="pr-cat-separator">拼接方式 <select><option value="direct">原样紧接</option><option value="newline">另起一段</option></select></label><div class="pr-cat-editor-actions"><button type="button" data-cat="apply">追加到原楼层</button><button type="button" data-cat="discard">丢弃草稿</button><button type="button" data-cat="back">返回</button></div></div></section>';
+    document.body.append(wrap);
+    const panel=wrap.querySelector('.pr-cat-popup'),button=wrap.querySelector('.pr-cat-button'),editor=wrap.querySelector('.pr-cat-editor'),box=editor.querySelector('textarea'),select=editor.querySelector('select');
+    catUI={wrap,panel,button,editor,box,select};
+    const action=n=>wrap.querySelector('[data-cat='+n+']');
+    button.onclick=e=>{e.stopPropagation();if(!panel.hidden){closeCat();return;}catMode='menu';panel.hidden=false;button.setAttribute('aria-expanded','true');render();placeCat();};
+    action('close').onclick=closeCat;
+    action('resume').onclick=()=>{closeCat();resume();};
+    action('stop').onclick=()=>{closeCat();live?.controller.abort();};
+    action('undo').onclick=()=>{closeCat();undo();};
+    action('draft').onclick=()=>{catMode='draft';render();};
+    action('raw').onclick=()=>{catMode='raw';render();};
+    action('back').onclick=()=>{catMode='menu';render();};
+    action('apply').onclick=()=>{closeCat();apply();};
+    action('discard').onclick=()=>{root.querySelector('[data-act=discard]').click();catMode='menu';render();};
+    action('clear').onclick=()=>{root.querySelector('[data-act=clear]').click();render();};
+    action('copy').onclick=async()=>{const {r}=current();if(!r)return;try{await navigator.clipboard.writeText(r.raw);notify('已复制备份。','success');}catch{catMode='backup';render();box.focus();box.select();notify('已选中备份，请使用系统复制。');}};
+    box.oninput=()=>{if(catMode!=='draft')return;const d=data.pending[keyOf(ctx())];if(d&&!busy()){d.delta=box.value;persist();render();}};
+    select.onchange=()=>{const d=data.pending[keyOf(ctx())];if(catMode==='draft'&&d&&!busy()){d.separator=select.value;persist();render();}};
+    document.addEventListener('pointerdown',e=>{if(!wrap.contains(e.target))closeCat();},true);
+    document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!panel.hidden)closeCat();});
+    window.addEventListener('resize',placeCat);window.visualViewport?.addEventListener('resize',placeCat);window.visualViewport?.addEventListener('scroll',placeCat);
+    return catUI;
   }
   function floorButton(c,t,b){
-    const host=data.enabled&&t&&document.querySelector('#chat .mes[mesid="'+t.id+'"]');
-    for(const el of document.querySelectorAll('#chat .pr-floor,#chat .pr-undo-action,#chat .pr-inline,#chat .pr-action-fallback'))if(!host||!host.contains(el))el.remove();
-    if(!host||!data.enabled)return;
-    const draft=data.pending[t.k],u=data.undo[t.k];
-    const isLive=!!live&&live.t.k===t.k&&live.t.id===t.id;
-    const canUndo=!isLive&&!b&&matches(u,c,u?.after)&&apiReady(c);
-    const canResume=!b&&apiReady(c)&&(!!draft||(data.attempts[attemptKey(t)]?.n||0)<data.limit);
-    const bar=host.querySelector('.mes_buttons'),menu=bar?.querySelector('.extraMesButtons');
-    let fallback=host.querySelector('.pr-action-fallback');
-    if(!bar&&(isLive||canResume||canUndo)&&!fallback){fallback=document.createElement('div');fallback.className='pr-action-fallback';(host.querySelector('.mes_block')||host).append(fallback);}
-    const mount=bar||fallback;
-    function icon(cls,parent,label,glyph,fn,show){
-      let el=host.querySelector('.'+cls);
-      if(!show||!parent){el?.remove();return;}
-      if(!el){el=document.createElement('button');el.type='button';el.className=cls+' pr-icon mes_button fa-solid';}
-      if(el.parentElement!==parent){if(parent===bar&&bar.querySelector('.mes_edit'))parent.insertBefore(el,bar.querySelector('.mes_edit'));else parent.append(el);}
-      el.className=cls+' pr-icon mes_button fa-solid '+glyph;el.title=label;el.setAttribute('aria-label',label);
-      el.onclick=e=>{e.preventDefault();e.stopPropagation();fn();};
+    // Independent of theme-specific message toolbars and native send button state.
+    for(const el of document.querySelectorAll('#chat .pr-floor,#chat .pr-undo-action,#chat .pr-inline,#chat .pr-action-fallback'))el.remove();
+    const ui=catUI||makeCat(),k=keyOf(c),d=k&&data.pending[k],u=k&&data.undo[k],r=k&&data.records[k];
+    const isLive=!!live&&live.t.k===k,visible=!!(data.enabled&&k&&c.groupId==null&&(t||r||d||u||isLive));
+    const identity=JSON.stringify([k,t?.id,t?.swipe,t?.date,t?.prev]);
+    if(catIdentity!==identity){closeCat();catIdentity=identity;}
+    ui.wrap.hidden=!visible;if(!visible){closeCat();return;}
+    const n=t?(data.attempts[attemptKey(t)]?.n||0):0;
+    const canResume=!!(t&&!b&&!d&&apiReady(c)&&c.chatCompletionSettings?.stream_openai&&n<data.limit);
+    const action=name=>ui.wrap.querySelector('[data-cat='+name+']');
+    ui.button.querySelector('.pr-cat-dot').hidden=!(isLive||d);
+    ui.button.classList.toggle('pr-cat-live',isLive);
+    ui.wrap.querySelector('.pr-cat-state').textContent=isLive?'正在续写 · '+live.delta.length+' 字符':d?'有待处理的恢复草稿':t?'本楼层已续写 '+n+'/'+data.limit+' 次':'当前聊天备份';
+    action('resume').disabled=!canResume;action('stop').hidden=!isLive;
+    action('draft').hidden=!d||isLive;action('draft').disabled=b;
+    action('undo').disabled=b||!matches(u,c,u?.after)||!apiReady(c);
+    action('copy').disabled=!r;action('raw').disabled=b||!(d?.rawDelta||u?.rawDelta);
+    action('clear').disabled=b||!(r||d||u);
+    if(catMode==='draft'&&!d)catMode='menu';
+    const edit=catMode!=='menu',draftEdit=catMode==='draft';
+    ui.wrap.querySelector('.pr-cat-menu').hidden=edit;ui.editor.hidden=!edit;
+    if(edit){
+      const val=draftEdit?d?.delta:catMode==='backup'?r?.raw:(d?.rawDelta||u?.rawDelta);
+      if(document.activeElement!==ui.box||!draftEdit)ui.box.value=val||'';
+      ui.box.readOnly=!draftEdit;ui.box.disabled=draftEdit&&b;
+      ui.select.value=d?.separator||'direct';ui.select.disabled=b;
+      ui.editor.querySelector('.pr-cat-separator').hidden=!draftEdit;
+      action('apply').hidden=action('discard').hidden=!draftEdit;
+      action('apply').disabled=b||!matches(d,c)||!apiReady(c)||!d?.delta?.trim();
+      action('discard').disabled=b;
     }
-    let pane=host.querySelector('.pr-inline');
-    if(draft&&!isLive)pane=floorDraft(host,t,b,draft,u);
-    else if(pane){pane.remove();pane=null;}
-    icon('pr-floor',mount,isLive?'停止猫猫续写':draft?'查看续写草稿':'猫猫实时续写',isLive?'fa-stop':draft?'fa-file-lines':'fa-angles-right',()=>{if(isLive)live?.controller.abort();else if(draft&&pane){pane.hidden=false;pane.scrollIntoView({block:'nearest'});pane.querySelector('textarea').focus();}else resume();},isLive||canResume);
-    icon('pr-undo-action',menu||mount,'撤销最近一次续写','fa-rotate-left',undo,canUndo);
-    if(bar&&fallback)fallback.remove();else if(fallback&&!fallback.childElementCount)fallback.remove();
+    placeCat();
   }
   async function resume(){
     const c=ctx(),t=target(c);if(!data.enabled||busy()||!t)return notify('仅支持空闲时对单人聊天的最后一条 AI 消息续写。','warning');
@@ -336,7 +356,7 @@
       try{
         const f=filterForLive(x,true);
         x.delta=f.text;x.preview=f.preview;x.skipped=f.skipped;x.reviews=f.reviews;x.held=f.held;showLive(true);stashLive(x,true);
-        if(x.held||x.reviews.length){notify('发现疑似重复结构，完整续写保留在原楼层下方草稿，未自动合并。','warning');}
+        if(x.held||x.reviews.length){notify('发现疑似重复结构，完整续写保留在猫猫菜单的恢复草稿，未自动合并。','warning');}
         else if(!x.conflict&&matches(t)&&x.delta.trim()&&t.base.length+x.delta.length<=350000&&!storageError){
           const after=t.base+x.delta;
           data.undo[t.k]={...t,after,rawDelta:x.raw,skipped:x.skipped,at:Date.now()};persist();
@@ -345,7 +365,7 @@
             if(matches(t,ctx(),after)){delete data.pending[t.k];persist();notify(error||x.controller.signal.aborted?'续写中断，已保留收到的新增正文。':'流式续写已追加'+(x.skipped.length?'，已过滤 '+x.skipped.join('、'):'')+'。','success');}
             else notify('存档发生变化，请检查恢复草稿。','warning');
           }
-        }else if(x.raw&&!x.delta.trim())notify('本次没有可追加正文（可能全部是重复组件）。原文未修改，可在扩展中查看原始结果。','warning');
+        }else if(x.raw&&!x.delta.trim())notify('本次没有可追加正文（可能全部是重复组件）。原文未修改，可在猫猫菜单查看原始结果。','warning');
         else if(x.raw)notify('续写已保存在恢复草稿，原文未覆盖。','warning');
         else if(error&&!x.controller.signal.aborted)notify('未收到正文：'+String(error.message||error),'warning');
       }catch(e){console.warn(e);notify('保存未能确认，原文备份和续写草稿仍保留。','error');}
@@ -391,7 +411,7 @@
     root.querySelector('[data-act=copy]').disabled=!r;root.querySelector('[data-act=clear]').disabled=!(r||d||u)||b;
   }
   function init(){if(document.getElementById('purrresume'))return;const c=ctx(), events=c.eventTypes||c.event_types, es=c.eventSource;const host=document.querySelector('#extensions_settings2')||document.querySelector('#extensions_settings');if(!host||!events||!es)return;
-    root=document.createElement('div');root.id='purrresume';root.className='inline-drawer';root.innerHTML=`<div class="inline-drawer-toggle inline-drawer-header"><b>PurrResume · 猫猫续写</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content"><div class="pr-panel"><div class="pr-head"><span>断点恢复</span><small>v0.4.1</small></div><label class="pr-line"><span>启用断点记录</span><input type="checkbox" data-field="enabled"></label><div class="pr-grid"><label>超时基准 / 秒<input type="number" min="60" max="3600" data-field="timeout"></label><label>判定容差 / 秒<input type="number" min="0" max="120" data-field="tolerance"></label></div><label class="pr-line">每楼层插件续写上限<select data-field="limit"><option value="1">1 次</option><option value="2">2 次</option><option value="3">3 次</option></select></label><label>必需标签（可选，逗号分隔，不带尖括号）<input type="text" data-field="tags" placeholder="UpdateVariable, StatusBlock"></label><label>单次组件标签（可选，明确每楼层只能出现一次）<input type="text" data-field="dedupeTags" placeholder="details, StatusBlock"></label><label>允许重复的结构标签（可选，跳过结构保护）<input type="text" data-field="repeatTags" placeholder="theater"></label><div class="pr-status" role="status"></div><textarea class="pr-preview" readonly rows="5" placeholder="原始流式正文备份"></textarea><div class="pr-actions"><button type="button" data-act="resume">实时流式续写（1 次请求）</button><button type="button" data-act="copy">复制备份</button><button type="button" data-act="clear">清除本聊天备份</button></div><div class="pr-draft" hidden><b>待合并的新增内容（可编辑）</b><textarea class="pr-delta" rows="8" placeholder="仅新增后缀"></textarea><label>拼接方式<select data-field="separator"><option value="direct">原样紧接（适合断句、未闭合标签）</option><option value="newline">另起一段</option></select></label><div class="pr-actions"><button type="button" data-act="apply">追加到原楼层</button><button type="button" data-act="discard">丢弃续写</button><button type="button" data-act="raw">查看未过滤结果</button></div></div><button type="button" data-act="undo">撤销最近一次合并</button><small>轻量去重：相同标签或结构不视为重复；完全相同的源码及明确单次标签才自动过滤。异常或高置信重复保留草稿。仅支持单人聊天；不自动执行或回滚 MVU。</small></div></div>`;
+    root=document.createElement('div');root.id='purrresume';root.className='inline-drawer';root.innerHTML=`<div class="inline-drawer-toggle inline-drawer-header"><b>PurrResume · 猫猫续写</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content"><div class="pr-panel"><div class="pr-head"><span>断点恢复</span><small>v0.4.2</small></div><label class="pr-line"><span>启用断点记录</span><input type="checkbox" data-field="enabled"></label><div class="pr-grid"><label>超时基准 / 秒<input type="number" min="60" max="3600" data-field="timeout"></label><label>判定容差 / 秒<input type="number" min="0" max="120" data-field="tolerance"></label></div><label class="pr-line">每楼层插件续写上限<select data-field="limit"><option value="1">1 次</option><option value="2">2 次</option><option value="3">3 次</option></select></label><label>必需标签（可选，逗号分隔，不带尖括号）<input type="text" data-field="tags" placeholder="UpdateVariable, StatusBlock"></label><label>单次组件标签（可选，明确每楼层只能出现一次）<input type="text" data-field="dedupeTags" placeholder="details, StatusBlock"></label><label>允许重复的结构标签（可选，跳过结构保护）<input type="text" data-field="repeatTags" placeholder="theater"></label><div class="pr-status" role="status"></div><textarea class="pr-preview" readonly rows="5" placeholder="原始流式正文备份"></textarea><div class="pr-actions"><button type="button" data-act="resume">实时流式续写（1 次请求）</button><button type="button" data-act="copy">复制备份</button><button type="button" data-act="clear">清除本聊天备份</button></div><div class="pr-draft" hidden><b>待合并的新增内容（可编辑）</b><textarea class="pr-delta" rows="8" placeholder="仅新增后缀"></textarea><label>拼接方式<select data-field="separator"><option value="direct">原样紧接（适合断句、未闭合标签）</option><option value="newline">另起一段</option></select></label><div class="pr-actions"><button type="button" data-act="apply">追加到原楼层</button><button type="button" data-act="discard">丢弃续写</button><button type="button" data-act="raw">查看未过滤结果</button></div></div><button type="button" data-act="undo">撤销最近一次合并</button><small>轻量去重：相同标签或结构不视为重复；完全相同的源码及明确单次标签才自动过滤。异常或高置信重复保留草稿。仅支持单人聊天；不自动执行或回滚 MVU。</small></div></div>`;
     host.append(root);root.querySelectorAll('[data-field]').forEach(el=>{const f=el.dataset.field;if(f==='separator'){el.onchange=()=>{const d=data.pending[keyOf(ctx())];if(d){d.separator=el.value;persist();render();}};return;}if(el.type==='checkbox')el.checked=data[f];else el.value=data[f];el.addEventListener('change',()=>{if(el.type==='checkbox')data[f]=el.checked;else if(el.type==='number'||el.tagName==='SELECT'){data[f]=Math.max(el.min === '' || el.min == null ? 1 : Number(el.min),Math.min(Number(el.max||3),Number.isFinite(Number(el.value))?Number(el.value):defaults[f]));el.value=data[f];}else data[f]=el.value;persist();render();});});
     root.querySelector('[data-act=resume]').onclick=resume;
     root.querySelector('[data-act=raw]').onclick=()=>{const d=data.pending[keyOf(ctx())]||data.undo[keyOf(ctx())];if(d?.rawDelta!=null){const el=root.querySelector('.pr-preview');el.value=d.rawDelta;el.focus();el.select();notify('已在备份框显示未过滤的续写，可复制。');}};
