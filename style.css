@@ -31,3 +31,15 @@
 #pr-cat-ui .pr-cat-editor-actions{display:flex;flex-wrap:wrap;gap:3px}
 #pr-cat-ui .pr-cat-editor-actions button{flex:1 1 auto;justify-content:center;background:color-mix(in srgb,currentColor 6%,transparent)}
 #chat .pr-cat-fallback{display:flex;justify-content:flex-end;align-items:center;gap:0;min-height:30px}
+
+/* v0.4.5: use the real native action anchor, never create a second toolbar. */
+#chat #pr-cat-ui.mes_button{position:relative!important;display:inline-flex!important;align-self:center!important;align-items:center!important;justify-content:center!important;flex:0 0 auto!important;width:auto!important;height:auto!important;min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;float:none!important;transform:none!important;opacity:1!important;visibility:visible!important;overflow:visible!important;cursor:pointer}
+#chat #pr-cat-ui.mes_button::before,#chat #pr-cat-ui.mes_button::after{content:none!important;display:none!important}
+#chat #pr-cat-ui.pr-cat-local-anchor{position:absolute!important;margin:0!important;right:auto!important;bottom:auto!important;z-index:3!important}
+#chat #pr-cat-ui .pr-cat-button{width:28px!important;height:28px!important;display:inline-flex!important;opacity:1!important}
+#chat #pr-cat-ui .pr-cat-button svg{width:17px!important;height:17px!important}
+#chat #pr-cat-ui:has(.pr-cat-popup:not([hidden])){z-index:1000!important}
+#chat .mes:has(#pr-cat-ui .pr-cat-popup:not([hidden])) :is(.mes_block,.ch_name,.mes_buttons,.extraMesButtons,.message-actions,.message_actions,.mes_actions){overflow:visible!important}
+#chat .mes:has(#pr-cat-ui .pr-cat-popup:not([hidden])){overflow:visible!important}
+#chat #pr-cat-ui .pr-cat-popup:not([hidden]){display:grid!important;visibility:visible!important;opacity:1!important;z-index:1001!important;position:absolute!important;pointer-events:auto!important;min-width:180px;max-width:calc(100vw - 24px);text-align:left!important}
+#chat #pr-cat-ui .pr-cat-popup button{pointer-events:auto!important}
