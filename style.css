@@ -28,3 +28,11 @@
 #pr-cat-ui textarea{resize:vertical;max-height:30vh}
 #pr-cat-ui .pr-cat-editor-actions{display:flex;flex-wrap:wrap;gap:3px}
 #pr-cat-ui .pr-cat-editor-actions button{flex:1 1 auto;justify-content:center;background:color-mix(in srgb,currentColor 6%,transparent)}
+
+/* v0.4.3: explicit viewport positioning, independent of custom theme layers. */
+#pr-cat-ui{position:fixed!important;inset:auto 12px 90px auto!important;margin:0!important;padding:0!important;width:40px!important;height:40px!important;max-width:none!important;max-height:none!important;overflow:visible!important;background:transparent!important;border:0!important;box-shadow:none!important;z-index:2147483646!important;pointer-events:none!important;opacity:1!important;visibility:visible!important;transform:none!important}
+#pr-cat-ui:not([hidden]){display:block!important}
+#pr-cat-ui::backdrop{background:transparent!important;pointer-events:none!important}
+#pr-cat-ui .pr-cat-button{display:grid!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important;position:relative!important;width:40px!important;height:40px!important;color:var(--SmartThemeBodyColor,#333)!important;background:var(--SmartThemeBlurTintColor,#eee)!important}
+#pr-cat-ui .pr-cat-button svg{display:block!important;flex-shrink:0;pointer-events:none}
+#pr-cat-ui .pr-cat-popup:not([hidden]){display:grid!important;pointer-events:auto!important;visibility:visible!important;opacity:1!important}
