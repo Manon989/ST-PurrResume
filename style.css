@@ -7,32 +7,27 @@
 /* Native message actions; no standalone completion card. */
 #chat .pr-icon{appearance:none;-webkit-appearance:none;background:transparent!important;border:0!important;box-shadow:none!important;padding:0!important;margin:0!important;min-width:0;min-height:0;width:auto;height:auto;color:inherit;cursor:pointer;align-self:center;flex:0 0 auto;font-size:inherit}#chat .pr-action-fallback{display:flex;justify-content:flex-end;align-items:center;gap:12px;margin:4px 0;opacity:.75}#chat .pr-action-fallback:empty{display:none}#chat .pr-inline{background:transparent;border-color:color-mix(in srgb,currentColor 12%,transparent);padding:8px;margin:6px 0;width:100%;border-radius:10px}
 
-/* Compact cat action launcher, independent of native message toolbar. */
+/* v0.4.4: cat is a native-row sibling, not a fixed or top-layer window. */
 #pr-cat-ui[hidden],#pr-cat-ui [hidden]{display:none!important}
-#pr-cat-ui{position:fixed;bottom:72px;right:12px;z-index:1000;font-family:inherit;font-size:13px;line-height:1.4;color:var(--SmartThemeBodyColor,#333);pointer-events:none}
+#pr-cat-ui{position:relative!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;flex:0 0 auto!important;vertical-align:middle;isolation:isolate;line-height:1.4;color:inherit;overflow:visible!important;margin:0!important;padding:0!important}
+#pr-cat-ui:has(.pr-cat-popup:not([hidden])){z-index:100}
 #pr-cat-ui button,#pr-cat-ui textarea,#pr-cat-ui select{font:inherit;color:inherit;box-sizing:border-box}
-#pr-cat-ui button{cursor:pointer;pointer-events:auto}
-#pr-cat-ui .pr-cat-button{position:relative;width:40px;height:40px;display:grid;place-items:center;padding:0;border-radius:50%;border:1px solid color-mix(in srgb,currentColor 18%,transparent);background:var(--SmartThemeBlurTintColor,#eee);color:inherit;backdrop-filter:blur(16px);box-shadow:0 2px 12px #0002;font-size:19px}
-#pr-cat-ui .pr-cat-dot{position:absolute;right:3px;top:3px;width:8px;height:8px;background:#d79c46;border-radius:50%;border:1px solid var(--SmartThemeBlurTintColor,#eee)}
+#pr-cat-ui .pr-cat-button{position:relative!important;display:inline-flex!important;align-items:center;justify-content:center;width:30px!important;height:30px!important;min-width:0!important;min-height:0!important;padding:3px!important;margin:0!important;border:0!important;border-radius:6px;background:transparent!important;box-shadow:none!important;color:inherit!important;opacity:1!important;visibility:visible!important;cursor:pointer;pointer-events:auto!important}
+#pr-cat-ui .pr-cat-button svg{display:block!important;width:19px!important;height:19px!important;flex-shrink:0;pointer-events:none}
+#pr-cat-ui .pr-cat-dot{position:absolute;right:2px;top:2px;width:6px;height:6px;background:#d79c46;border-radius:50%}
 #pr-cat-ui .pr-cat-live .pr-cat-dot{background:#54b887}
-#pr-cat-ui .pr-cat-popup{position:absolute;right:0;bottom:48px;width:min(248px,calc(100vw - 24px));max-height:min(55vh,420px);overflow:auto;overscroll-behavior:contain;display:grid;gap:7px;padding:10px;border-radius:15px;box-sizing:border-box;pointer-events:auto;background:color-mix(in srgb,var(--SmartThemeBlurTintColor,#eee) 94%,var(--SmartThemeBodyColor,#333) 6%);backdrop-filter:blur(24px);border:1px solid color-mix(in srgb,currentColor 18%,transparent);box-shadow:0 6px 24px #0003}
-#pr-cat-ui header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 4px}
-#pr-cat-ui header button{border:0;background:transparent;font-size:20px;padding:0 5px}
-#pr-cat-ui .pr-cat-state{font-size:11px;opacity:.75;padding:0 4px 5px;border-bottom:1px solid color-mix(in srgb,currentColor 13%,transparent)}
-#pr-cat-ui .pr-cat-menu,#pr-cat-ui .pr-cat-editor{display:grid;gap:4px}
-#pr-cat-ui .pr-cat-menu button,#pr-cat-ui .pr-cat-editor-actions button{display:flex;align-items:center;gap:8px;text-align:left;background:transparent;border:0;border-radius:7px;padding:8px;min-height:34px}
-#pr-cat-ui .pr-cat-menu button i{width:17px;text-align:center}
+#pr-cat-ui .pr-cat-popup{position:absolute!important;right:0;bottom:calc(100% + 6px);width:min(220px,calc(100vw - 32px));max-height:min(45vh,400px);overflow:auto;overscroll-behavior:contain;display:grid;gap:6px;padding:9px;border-radius:12px;box-sizing:border-box;pointer-events:auto;background:color-mix(in srgb,var(--SmartThemeBlurTintColor,#eee) 90%,var(--SmartThemeBodyColor,#333) 10%);backdrop-filter:blur(22px);border:1px solid color-mix(in srgb,currentColor 18%,transparent);box-shadow:0 4px 18px #0002;font-size:12px;text-align:left;white-space:normal}
+#chat .mes_buttons:has(#pr-cat-ui .pr-cat-popup:not([hidden])),#chat .mes_block:has(#pr-cat-ui .pr-cat-popup:not([hidden])){overflow:visible!important}
+#pr-cat-ui header{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:0 3px}
+#pr-cat-ui header button{border:0;background:transparent;font-size:18px;padding:0 5px}
+#pr-cat-ui .pr-cat-state{font-size:11px;opacity:.75;padding:0 3px 4px;border-bottom:1px solid color-mix(in srgb,currentColor 13%,transparent)}
+#pr-cat-ui .pr-cat-menu,#pr-cat-ui .pr-cat-editor{display:grid;gap:3px}
+#pr-cat-ui .pr-cat-menu button,#pr-cat-ui .pr-cat-editor-actions button{display:flex;align-items:center;gap:7px;text-align:left;background:transparent;border:0;border-radius:7px;padding:7px;min-height:30px;cursor:pointer}
+#pr-cat-ui .pr-cat-menu button i{width:16px;text-align:center}
 #pr-cat-ui button:disabled{opacity:.32;cursor:default}
 #pr-cat-ui button:not(:disabled):active{background:color-mix(in srgb,currentColor 12%,transparent)}
-#pr-cat-ui textarea,#pr-cat-ui select{width:100%;min-width:0;border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:8px;background:color-mix(in srgb,currentColor 5%,transparent);padding:6px}
-#pr-cat-ui textarea{resize:vertical;max-height:30vh}
+#pr-cat-ui textarea,#pr-cat-ui select{width:100%;min-width:0;border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:7px;background:color-mix(in srgb,currentColor 5%,transparent);padding:5px}
+#pr-cat-ui textarea{resize:vertical;max-height:25vh}
 #pr-cat-ui .pr-cat-editor-actions{display:flex;flex-wrap:wrap;gap:3px}
 #pr-cat-ui .pr-cat-editor-actions button{flex:1 1 auto;justify-content:center;background:color-mix(in srgb,currentColor 6%,transparent)}
-
-/* v0.4.3: explicit viewport positioning, independent of custom theme layers. */
-#pr-cat-ui{position:fixed!important;inset:auto 12px 90px auto!important;margin:0!important;padding:0!important;width:40px!important;height:40px!important;max-width:none!important;max-height:none!important;overflow:visible!important;background:transparent!important;border:0!important;box-shadow:none!important;z-index:2147483646!important;pointer-events:none!important;opacity:1!important;visibility:visible!important;transform:none!important}
-#pr-cat-ui:not([hidden]){display:block!important}
-#pr-cat-ui::backdrop{background:transparent!important;pointer-events:none!important}
-#pr-cat-ui .pr-cat-button{display:grid!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important;position:relative!important;width:40px!important;height:40px!important;color:var(--SmartThemeBodyColor,#333)!important;background:var(--SmartThemeBlurTintColor,#eee)!important}
-#pr-cat-ui .pr-cat-button svg{display:block!important;flex-shrink:0;pointer-events:none}
-#pr-cat-ui .pr-cat-popup:not([hidden]){display:grid!important;pointer-events:auto!important;visibility:visible!important;opacity:1!important}
+#chat .pr-cat-fallback{display:flex;justify-content:flex-end;align-items:center;gap:0;min-height:30px}
