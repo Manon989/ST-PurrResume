@@ -144,7 +144,7 @@
   function desc(n,src){
     const raw=src.slice(n.start,n.end),h=raw.match(/<(summary|h[1-6]|legend|caption)\b[^>]*>([\s\S]*?)<\/\1\s*>/i),shape=[];
     const visit=(x,d)=>{if(d>3||shape.length>=32)return;shape.push(d+':'+x.tag);x.children.forEach(c=>visit(c,d+1));};visit(n,0);
-    return {tag:n.tag,attrs:n.attrs,title:h?norm(h[2].replace(/<[^>]*>/g,'')).slice(0,180):'',shape:shape.join(','),raw:n.closed?norm(raw):'',closed:n.closed,start:n.start,end:n.end};
+    return {tag:n.tag,attrs:n.attrs,title:h?norm(h[2].replace(/<[^>]*>/g,'')).slice(0,180):'',shape:shape.join(','),raw:n.closed?raw:'',closed:n.closed,start:n.start,end:n.end};
   }
   function makeGuard(base,extra='',allow=''){
     const permitted=new Set(names(allow)),singletons=new Set(names(extra)),nodes=scan(base).filter(n=>component(n)&&!permitted.has(n.tag)).map(n=>desc(n,base));
@@ -175,19 +175,18 @@
     for(const n of candidates){
       const old=g.done.filter(k=>k.tag===n.tag),open=g.open.filter(k=>k.tag===n.tag);
       if(n.closed&&n.raw&&old.some(k=>k.raw===n.raw)||g.singletons.has(n.tag)&&old.length&&!open.length){drops.push(n);skipped.push(n.title||n.tag);continue;}
-      const identity=old.some(k=>n.attrs&&k.attrs===n.attrs||n.title&&k.title.toLowerCase()===n.title.toLowerCase());
-      const shape=old.some(k=>k.shape===n.shape||!n.closed&&k.shape.startsWith(n.shape));
-      const structuralRestart=old.length&&(!html.has(n.tag)||shells.has(n.tag))||open.length&&(!html.has(n.tag)||shells.has(n.tag));
-      if(identity||shape||structuralRestart){
-        hold=Math.min(hold,n.start);
-        if(final||n.closed)reviews.push((n.title||n.tag)+(open.length?'（疑似重开未完成结构）':'（与已有结构相似）'));
+      // Shared wrappers, labels and attributes are not evidence of repeated content.
+      // Only substantially identical visible text merits review, not deletion.
+      if(n.closed&&n.raw){
+        const visible=v=>norm(v.replace(/<!--[\s\S]*?-->/g,'').replace(/<[^>]*>/g,' '));
+        const current=visible(n.raw);
+        const identical=old.some(k=>k.raw&&k.shape===n.shape&&current.length>=160&&current===visible(k.raw));
+        if(identical){hold=Math.min(hold,n.start);if(final)reviews.push((n.title||n.tag)+'（长内容相同，源码不同）');}
       }
     }
-    // Plain text / Markdown can also restart; exact long lines are evidence only.
-    const lines=new Set(base.split(/\r?\n/).map(norm).filter(l=>l.length>=50&&!l.startsWith('<')));
-    for(const m of delta.matchAll(/^[^\r\n]{50,}$/gm)){if(lines.has(norm(m[0]))){hold=Math.min(hold,m.index);if(final)reviews.push('重复长文本');break;}}
-    const first=base.trimStart().slice(0,100);
-    if(first.length>=50&&delta.trimStart().startsWith(first)){hold=0;if(final)reviews.push('疑似重新开始整条回复');}
+    // Do not hold ordinary text on shared lines or prefixes: these may be
+    // intentional quotations or template content. Exact boundary overlap
+    // is already handled by trimOverlap().
     if(!final){const partial=delta.match(/<\/?[\p{L}\p{N}_:.-]*[^<>\r\n]*$/u);if(partial)hold=Math.min(hold,partial.index);}
     // Never remove or rewrite base. Keep ambiguous content in its original order.
     const retained=limit=>{let out='',cursor=0;for(const d of drops.sort((a,b)=>a.start-b.start)){if(d.start>=limit)break;if(d.end<=cursor)continue;out+=delta.slice(cursor,Math.max(cursor,Math.min(d.start,limit)));cursor=Math.max(cursor,Math.min(d.end,limit));}return out+delta.slice(cursor,limit);};
@@ -247,14 +246,14 @@
     }
     const box=pane.querySelector('textarea'),select=pane.querySelector('select'),title=pane.querySelector('.pr-inline-title'),hint=pane.querySelector('.pr-inline-hint');
     const same=matches(d,ctx()),canUndo=matches(u,ctx(),u?.after);
-    pane.hidden=!(d||canUndo||launching);
-    title.textContent=live?(live.held?'流式续写中 · 核对结构':'流式续写中 · 原楼层实时显示'):d?(d.reviews?.length?'疑似重复 · 请核对草稿':'恢复草稿 · 原文未修改'):launching?'准备续写…':'最近一次续写已合并';
+    pane.hidden=!d||!!live;
+    title.textContent=d?.reviews?.length?'疑似重复 · 请核对草稿':'恢复草稿';
     box.hidden=!d||!!live;select.hidden=!d||!!live;box.disabled=b;select.disabled=b;
     if(document.activeElement!==box)box.value=d?.delta||'';
     select.value=d?.separator||'direct';
     hint.textContent=live?(live.held?'疑似重复部分暂缓显示，仍在接收；':'新增文字正在原文末尾显示；')+'已去除明确重复：'+(live.skipped.join('、')||'暂无')+ (storageError?' · 本地备份失败':''):d?(!same?'原楼层已改变，不能合并；可复制新增内容。':(d.reviews?.length?'疑似重复：'+d.reviews.join('、')+'。请核对并删除多余部分再合并。':'恢复草稿可编辑后合并；原始新增内容仍在本地备份。')):launching?'正在准备流式连接…':'原文备份仍保留，可撤销。';
     const applyBtn=pane.querySelector('[data-pr=apply]'),discardBtn=pane.querySelector('[data-pr=discard]'),undoBtn=pane.querySelector('[data-pr=undo]');
-    applyBtn.hidden=discardBtn.hidden=!d||!!live;undoBtn.hidden=!canUndo||!!live;
+    applyBtn.hidden=discardBtn.hidden=!d||!!live;undoBtn.hidden=true;
     applyBtn.disabled=b||!same||!apiReady(ctx())||!d?.delta?.trim();discardBtn.disabled=b;undoBtn.disabled=b||!apiReady(ctx());
     box.oninput=()=>{const draft=data.pending[t.k];if(draft!==d)return;draft.delta=box.value;persist();const other=root?.querySelector('.pr-delta');if(other)other.value=box.value;const otherBtn=root?.querySelector('[data-act=apply]');applyBtn.disabled=!matches(draft)||!draft.delta.trim()||busy();if(otherBtn)otherBtn.disabled=applyBtn.disabled;};
     select.onchange=()=>{const draft=data.pending[t.k];if(draft!==d)return;draft.separator=select.value;persist();render();};
@@ -264,14 +263,31 @@
     return pane;
   }
   function floorButton(c,t,b){
-    const nodes=document.querySelectorAll('#chat .pr-floor, #chat .pr-inline');
-    const host=data.enabled&&t&&document.querySelector(`#chat .mes[mesid="${t.id}"]`);
-    for(const el of nodes)if(!host||el.parentElement!==host)el.remove();
+    const host=data.enabled&&t&&document.querySelector('#chat .mes[mesid="'+t.id+'"]');
+    for(const el of document.querySelectorAll('#chat .pr-floor,#chat .pr-undo-action,#chat .pr-inline,#chat .pr-action-fallback'))if(!host||!host.contains(el))el.remove();
     if(!host||!data.enabled)return;
-    let el=host.querySelector(':scope > .pr-floor');if(!el){el=document.createElement('button');el.type='button';el.className='pr-floor';host.append(el);}
-    const draft=data.pending[t.k];el.textContent=live?'猫猫续写 · 正在吐字':draft?'猫猫续写 · 恢复草稿':'猫猫续写 · 实时续写';el.disabled=b||!apiReady(c)||(!draft&&(data.attempts[attemptKey(t)]?.n||0)>=data.limit);
-    const pane=floorDraft(host,t,b,draft,data.undo[t.k]);
-    el.onclick=()=>{if(draft){pane.hidden=false;pane.scrollIntoView({block:'nearest'});pane.querySelector('textarea').focus();}else resume();};
+    const draft=data.pending[t.k],u=data.undo[t.k];
+    const isLive=!!live&&live.t.k===t.k&&live.t.id===t.id;
+    const canUndo=!isLive&&!b&&matches(u,c,u?.after)&&apiReady(c);
+    const canResume=!b&&apiReady(c)&&(!!draft||(data.attempts[attemptKey(t)]?.n||0)<data.limit);
+    const bar=host.querySelector('.mes_buttons'),menu=bar?.querySelector('.extraMesButtons');
+    let fallback=host.querySelector('.pr-action-fallback');
+    if(!bar&&(isLive||canResume||canUndo)&&!fallback){fallback=document.createElement('div');fallback.className='pr-action-fallback';(host.querySelector('.mes_block')||host).append(fallback);}
+    const mount=bar||fallback;
+    function icon(cls,parent,label,glyph,fn,show){
+      let el=host.querySelector('.'+cls);
+      if(!show||!parent){el?.remove();return;}
+      if(!el){el=document.createElement('button');el.type='button';el.className=cls+' pr-icon mes_button fa-solid';}
+      if(el.parentElement!==parent){if(parent===bar&&bar.querySelector('.mes_edit'))parent.insertBefore(el,bar.querySelector('.mes_edit'));else parent.append(el);}
+      el.className=cls+' pr-icon mes_button fa-solid '+glyph;el.title=label;el.setAttribute('aria-label',label);
+      el.onclick=e=>{e.preventDefault();e.stopPropagation();fn();};
+    }
+    let pane=host.querySelector('.pr-inline');
+    if(draft&&!isLive)pane=floorDraft(host,t,b,draft,u);
+    else if(pane){pane.remove();pane=null;}
+    icon('pr-floor',mount,isLive?'停止猫猫续写':draft?'查看续写草稿':'猫猫实时续写',isLive?'fa-stop':draft?'fa-file-lines':'fa-angles-right',()=>{if(isLive)live?.controller.abort();else if(draft&&pane){pane.hidden=false;pane.scrollIntoView({block:'nearest'});pane.querySelector('textarea').focus();}else resume();},isLive||canResume);
+    icon('pr-undo-action',menu||mount,'撤销最近一次续写','fa-rotate-left',undo,canUndo);
+    if(bar&&fallback)fallback.remove();else if(fallback&&!fallback.childElementCount)fallback.remove();
   }
   async function resume(){
     const c=ctx(),t=target(c);if(!data.enabled||busy()||!t)return notify('仅支持空闲时对单人聊天的最后一条 AI 消息续写。','warning');
@@ -282,7 +298,7 @@
     if(r&&r.id===t.id&&r.swipe===t.swipe&&r.date===t.date&&r.prev===t.prev&&r.raw!==t.base&&!window.confirm('流式备份与实际存档不同。本次以实际存档为准，不自动覆盖备份。继续吗？'))return;
     const key=attemptKey(t), n=data.attempts[key]?.n||0;
     if(n>=data.limit)return notify('该楼层已达到续写请求上限。','warning');
-    if(!window.confirm('发起一次流式续写（'+(n+1)+'/'+data.limit+'）。明确重复会去重；安全后缀自动追加，疑似重复留在楼层草稿供核对。继续？'))return;
+    if(!window.confirm('发起一次流式续写（'+(n+1)+'/'+data.limit+'）。正常新内容直接追加；仅过滤完全重复内容及明确设定的单次标签。继续？'))return;
     if(busy()||!matches(t))return;
     const m=c.chat[t.id];
     if(Array.isArray(m.swipes)&&(!Number.isInteger(t.swipe)||t.swipe<0||t.swipe>=m.swipes.length))return notify('swipe 索引异常，未发起请求。','warning');
@@ -375,7 +391,7 @@
     root.querySelector('[data-act=copy]').disabled=!r;root.querySelector('[data-act=clear]').disabled=!(r||d||u)||b;
   }
   function init(){if(document.getElementById('purrresume'))return;const c=ctx(), events=c.eventTypes||c.event_types, es=c.eventSource;const host=document.querySelector('#extensions_settings2')||document.querySelector('#extensions_settings');if(!host||!events||!es)return;
-    root=document.createElement('div');root.id='purrresume';root.className='inline-drawer';root.innerHTML=`<div class="inline-drawer-toggle inline-drawer-header"><b>PurrResume · 猫猫续写</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content"><div class="pr-panel"><div class="pr-head"><span>断点恢复</span><small>v0.4.0</small></div><label class="pr-line"><span>启用断点记录</span><input type="checkbox" data-field="enabled"></label><div class="pr-grid"><label>超时基准 / 秒<input type="number" min="60" max="3600" data-field="timeout"></label><label>判定容差 / 秒<input type="number" min="0" max="120" data-field="tolerance"></label></div><label class="pr-line">每楼层插件续写上限<select data-field="limit"><option value="1">1 次</option><option value="2">2 次</option><option value="3">3 次</option></select></label><label>必需标签（可选，逗号分隔，不带尖括号）<input type="text" data-field="tags" placeholder="UpdateVariable, StatusBlock"></label><label>单次组件标签（可选，明确每楼层只能出现一次）<input type="text" data-field="dedupeTags" placeholder="details, StatusBlock"></label><label>允许重复的结构标签（可选，跳过结构保护）<input type="text" data-field="repeatTags" placeholder="theater"></label><div class="pr-status" role="status"></div><textarea class="pr-preview" readonly rows="5" placeholder="原始流式正文备份"></textarea><div class="pr-actions"><button type="button" data-act="resume">实时流式续写（1 次请求）</button><button type="button" data-act="copy">复制备份</button><button type="button" data-act="clear">清除本聊天备份</button></div><div class="pr-draft" hidden><b>待合并的新增内容（可编辑）</b><textarea class="pr-delta" rows="8" placeholder="仅新增后缀"></textarea><label>拼接方式<select data-field="separator"><option value="direct">原样紧接（适合断句、未闭合标签）</option><option value="newline">另起一段</option></select></label><div class="pr-actions"><button type="button" data-act="apply">追加到原楼层</button><button type="button" data-act="discard">丢弃续写</button><button type="button" data-act="raw">查看未过滤结果</button></div></div><button type="button" data-act="undo">撤销最近一次合并</button><small>通用结构保护：安全后缀流式显示并自动追加；疑似重复或异常保存草稿。仅支持单人聊天；不自动执行或回滚 MVU。</small></div></div>`;
+    root=document.createElement('div');root.id='purrresume';root.className='inline-drawer';root.innerHTML=`<div class="inline-drawer-toggle inline-drawer-header"><b>PurrResume · 猫猫续写</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content"><div class="pr-panel"><div class="pr-head"><span>断点恢复</span><small>v0.4.1</small></div><label class="pr-line"><span>启用断点记录</span><input type="checkbox" data-field="enabled"></label><div class="pr-grid"><label>超时基准 / 秒<input type="number" min="60" max="3600" data-field="timeout"></label><label>判定容差 / 秒<input type="number" min="0" max="120" data-field="tolerance"></label></div><label class="pr-line">每楼层插件续写上限<select data-field="limit"><option value="1">1 次</option><option value="2">2 次</option><option value="3">3 次</option></select></label><label>必需标签（可选，逗号分隔，不带尖括号）<input type="text" data-field="tags" placeholder="UpdateVariable, StatusBlock"></label><label>单次组件标签（可选，明确每楼层只能出现一次）<input type="text" data-field="dedupeTags" placeholder="details, StatusBlock"></label><label>允许重复的结构标签（可选，跳过结构保护）<input type="text" data-field="repeatTags" placeholder="theater"></label><div class="pr-status" role="status"></div><textarea class="pr-preview" readonly rows="5" placeholder="原始流式正文备份"></textarea><div class="pr-actions"><button type="button" data-act="resume">实时流式续写（1 次请求）</button><button type="button" data-act="copy">复制备份</button><button type="button" data-act="clear">清除本聊天备份</button></div><div class="pr-draft" hidden><b>待合并的新增内容（可编辑）</b><textarea class="pr-delta" rows="8" placeholder="仅新增后缀"></textarea><label>拼接方式<select data-field="separator"><option value="direct">原样紧接（适合断句、未闭合标签）</option><option value="newline">另起一段</option></select></label><div class="pr-actions"><button type="button" data-act="apply">追加到原楼层</button><button type="button" data-act="discard">丢弃续写</button><button type="button" data-act="raw">查看未过滤结果</button></div></div><button type="button" data-act="undo">撤销最近一次合并</button><small>轻量去重：相同标签或结构不视为重复；完全相同的源码及明确单次标签才自动过滤。异常或高置信重复保留草稿。仅支持单人聊天；不自动执行或回滚 MVU。</small></div></div>`;
     host.append(root);root.querySelectorAll('[data-field]').forEach(el=>{const f=el.dataset.field;if(f==='separator'){el.onchange=()=>{const d=data.pending[keyOf(ctx())];if(d){d.separator=el.value;persist();render();}};return;}if(el.type==='checkbox')el.checked=data[f];else el.value=data[f];el.addEventListener('change',()=>{if(el.type==='checkbox')data[f]=el.checked;else if(el.type==='number'||el.tagName==='SELECT'){data[f]=Math.max(el.min === '' || el.min == null ? 1 : Number(el.min),Math.min(Number(el.max||3),Number.isFinite(Number(el.value))?Number(el.value):defaults[f]));el.value=data[f];}else data[f]=el.value;persist();render();});});
     root.querySelector('[data-act=resume]').onclick=resume;
     root.querySelector('[data-act=raw]').onclick=()=>{const d=data.pending[keyOf(ctx())]||data.undo[keyOf(ctx())];if(d?.rawDelta!=null){const el=root.querySelector('.pr-preview');el.value=d.rawDelta;el.focus();el.select();notify('已在备份框显示未过滤的续写，可复制。');}};
