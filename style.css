@@ -6,3 +6,25 @@
 
 /* Native message actions; no standalone completion card. */
 #chat .pr-icon{appearance:none;-webkit-appearance:none;background:transparent!important;border:0!important;box-shadow:none!important;padding:0!important;margin:0!important;min-width:0;min-height:0;width:auto;height:auto;color:inherit;cursor:pointer;align-self:center;flex:0 0 auto;font-size:inherit}#chat .pr-action-fallback{display:flex;justify-content:flex-end;align-items:center;gap:12px;margin:4px 0;opacity:.75}#chat .pr-action-fallback:empty{display:none}#chat .pr-inline{background:transparent;border-color:color-mix(in srgb,currentColor 12%,transparent);padding:8px;margin:6px 0;width:100%;border-radius:10px}
+
+/* Compact cat action launcher, independent of native message toolbar. */
+#pr-cat-ui[hidden],#pr-cat-ui [hidden]{display:none!important}
+#pr-cat-ui{position:fixed;bottom:72px;right:12px;z-index:1000;font-family:inherit;font-size:13px;line-height:1.4;color:var(--SmartThemeBodyColor,#333);pointer-events:none}
+#pr-cat-ui button,#pr-cat-ui textarea,#pr-cat-ui select{font:inherit;color:inherit;box-sizing:border-box}
+#pr-cat-ui button{cursor:pointer;pointer-events:auto}
+#pr-cat-ui .pr-cat-button{position:relative;width:40px;height:40px;display:grid;place-items:center;padding:0;border-radius:50%;border:1px solid color-mix(in srgb,currentColor 18%,transparent);background:var(--SmartThemeBlurTintColor,#eee);color:inherit;backdrop-filter:blur(16px);box-shadow:0 2px 12px #0002;font-size:19px}
+#pr-cat-ui .pr-cat-dot{position:absolute;right:3px;top:3px;width:8px;height:8px;background:#d79c46;border-radius:50%;border:1px solid var(--SmartThemeBlurTintColor,#eee)}
+#pr-cat-ui .pr-cat-live .pr-cat-dot{background:#54b887}
+#pr-cat-ui .pr-cat-popup{position:absolute;right:0;bottom:48px;width:min(248px,calc(100vw - 24px));max-height:min(55vh,420px);overflow:auto;overscroll-behavior:contain;display:grid;gap:7px;padding:10px;border-radius:15px;box-sizing:border-box;pointer-events:auto;background:color-mix(in srgb,var(--SmartThemeBlurTintColor,#eee) 94%,var(--SmartThemeBodyColor,#333) 6%);backdrop-filter:blur(24px);border:1px solid color-mix(in srgb,currentColor 18%,transparent);box-shadow:0 6px 24px #0003}
+#pr-cat-ui header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 4px}
+#pr-cat-ui header button{border:0;background:transparent;font-size:20px;padding:0 5px}
+#pr-cat-ui .pr-cat-state{font-size:11px;opacity:.75;padding:0 4px 5px;border-bottom:1px solid color-mix(in srgb,currentColor 13%,transparent)}
+#pr-cat-ui .pr-cat-menu,#pr-cat-ui .pr-cat-editor{display:grid;gap:4px}
+#pr-cat-ui .pr-cat-menu button,#pr-cat-ui .pr-cat-editor-actions button{display:flex;align-items:center;gap:8px;text-align:left;background:transparent;border:0;border-radius:7px;padding:8px;min-height:34px}
+#pr-cat-ui .pr-cat-menu button i{width:17px;text-align:center}
+#pr-cat-ui button:disabled{opacity:.32;cursor:default}
+#pr-cat-ui button:not(:disabled):active{background:color-mix(in srgb,currentColor 12%,transparent)}
+#pr-cat-ui textarea,#pr-cat-ui select{width:100%;min-width:0;border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:8px;background:color-mix(in srgb,currentColor 5%,transparent);padding:6px}
+#pr-cat-ui textarea{resize:vertical;max-height:30vh}
+#pr-cat-ui .pr-cat-editor-actions{display:flex;flex-wrap:wrap;gap:3px}
+#pr-cat-ui .pr-cat-editor-actions button{flex:1 1 auto;justify-content:center;background:color-mix(in srgb,currentColor 6%,transparent)}
