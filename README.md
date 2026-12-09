@@ -1,4 +1,4 @@
-# PurrResume · 猫猫续写 v0.2.0
+# PurrResume · 猫猫续写 v0.2.1
 
 SillyTavern 单人聊天前端扩展，无额外服务。v0.2 移除原生 Continue 调用，改用 `getContext().generateQuietPrompt()` 独立生成，再将用户确认的新增后缀追加到原始 `chat[id].mes`，同时更新当前 swipe，并调用酒馆原生渲染和保存接口。
 
@@ -46,3 +46,9 @@ unzip -o ~/storage/downloads/PurrResume-v0.2.0.zip -d ~/SillyTavern/data/default
 Node.js 语法检查、ZIP 完整性检查、模拟 ST context 测试（独立请求、预览阶段原文不变、重复请求拦截、目标变化拒绝、原文完整追加、swipe 保留、楼层数量不变、撤销、边界去重）。未在真实 SillyTavern、PG、Android、具体小剧场正则和 MVU 环境中运行测试。
 
 接口参考：https://docs.sillytavern.app/for-contributors/writing-extensions/ 与 SillyTavern release 的 public/script.js、public/scripts/st-context.js。
+
+## v0.2.1
+
+- 原楼层下方直接显示后台生成状态、续写预览、合并与撤销，不再强制打开扩展面板。
+- 续写提示加入真实断点末尾及已闭合/未闭合标签线索，减少重复组件；模型仍可能重复，请在合并前核对。
+- 仍使用后台非流式生成接口，未实现实时吐字或自动 MVU 结算。
